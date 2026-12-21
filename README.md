@@ -103,3 +103,9 @@ dotnet publish src/windows -c Release -o dist/Windows-x64
 ## 作者
 
 白星澈AstraWhite
+
+## 许可证
+
+近星点采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE) 源码可用许可证。除 Anthropic 及第 2 条定义的其他排除方外，个人和组织可以使用、修改、分发和商用本项目。再分发时须保留版权和许可声明，衍生作品也须遵守第 2 条。
+
+第三方组件遵循各自的许可证。
