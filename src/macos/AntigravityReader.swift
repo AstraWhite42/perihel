@@ -130,7 +130,12 @@ enum AntigravityReader {
         var eof = false
         while ProcessInfo.processInfo.systemUptime < deadline {
             if eof {
-                if !process.isRunning { return (process.terminationStatus, data) }
+                if !process.isRunning {
+                    guard process.terminationReason == .exit else {
+                        throw QuotaError(message: "Antigravity CLI 异常退出，请稍后重试。")
+                    }
+                    return (process.terminationStatus, data)
+                }
                 usleep(10_000)
                 continue
             }

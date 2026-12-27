@@ -49,6 +49,9 @@ struct QuotaTests {
         precondition(windowTitle("Gemini", weekly, plan: "pro", service: .antigravity) == "Gemini · pro · 7 天窗口")
         precondition(windowTitle("Gemini", weekly, plan: nil, service: .antigravity) == "Gemini · 7 天窗口")
         precondition(windowTitle("Codex", weekly, plan: "pro", service: .codex) == "Codex · Pro 200 · 7 天窗口")
+        precondition(CLIReader.requiresLogin("HTTP 401 Unauthorized"))
+        precondition(CLIReader.requiresLogin("Please sign in again"))
+        precondition(!CLIReader.requiresLogin("Timeout contacting login server on port 4012"))
         try checkStatusLine()
 
         let suite = "org.sourcepowered.perihel.tests." + UUID().uuidString
@@ -58,7 +61,11 @@ struct QuotaTests {
         let fresh = Store(automaticRefresh: false, settings: settings)
         fresh.select(.antigravity)
         precondition(fresh.firstLaunch && fresh.showSetup && fresh.enabled == [.antigravity])
+        fresh.receive(.failure(QuotaError(message: "missing", issue: .missingCLI)), for: .antigravity)
+        fresh.finishSetup()
+        precondition(fresh.firstLaunch && fresh.showSetup)
         fresh.receive(.success(agy), for: .antigravity)
+        precondition(fresh.showSetup && fresh.error == nil)
         fresh.finishSetup()
         let restored = Store(automaticRefresh: false, settings: settings)
         precondition(restored.menuSource == .antigravity && restored.selected == .antigravity && !restored.showSetup)
@@ -73,7 +80,8 @@ struct QuotaTests {
                        "secondary":{"usedPercent":40,"windowDurationMins":10080}},
          "rateLimitResetCredits":{"availableCount":2}}
         """.utf8))
-        store.receive(.success(Inspection(snapshot: codex, cliVersion: "codex-cli", planType: "plus")), for: .codex)
+        let codexInspection = Inspection(snapshot: codex, cliVersion: "codex-cli", planType: "plus")
+        store.receive(.success(codexInspection), for: .codex)
         store.setEnabled(.antigravity, true)
         store.receive(.success(agy), for: .antigravity)
         precondition(store.selected == .antigravity && store.menuSource == .codex)
@@ -119,10 +127,41 @@ struct QuotaTests {
         precondition(restarted.antigravityGroup == "3p")
         restarted.receive(.success(Inspection(snapshot: unused, cliVersion: "agy 1.6.0", planType: nil)), for: .antigravity)
         precondition(restarted.activeGroup?.1.limitName == "Gemini" && restarted.antigravityGroup == "3p")
-        store.receive(.failure(QuotaError(message: "offline")), for: .antigravity)
-        precondition(store.snapshot != nil && store.error == "offline" && !store.showSetup)
-        store.receive(.failure(QuotaError(message: "login", issue: .loginRequired)), for: .antigravity)
-        precondition(store.snapshot == nil && store.showSetup)
+        for (service, inspection) in [(Service.antigravity, pro), (.codex, codexInspection)] {
+            store.select(service)
+            let other: Service = service == .codex ? .antigravity : .codex
+            let lastSuccess = store.updatedAt
+            precondition(lastSuccess != nil)
+            for issue: SetupIssue? in [nil, .missingCLI, .incompatibleCLI] {
+                store.receive(.failure(QuotaError(message: "offline", issue: issue)), for: service)
+                precondition(store.snapshot != nil && store.updatedAt == lastSuccess)
+                precondition(store.error == "offline" && store.current.failure?.issue == issue && !store.showSetup)
+            }
+            store.select(other)
+            store.receive(.failure(QuotaError(message: "login", issue: .loginRequired)), for: service)
+            precondition(store.snapshot != nil && store.error == nil && !store.showSetup)
+            store.select(service)
+            precondition(!store.showSetup && store.current.failure?.issue == .loginRequired)
+            precondition(store.snapshot == nil && store.updatedAt == nil && store.current.planType == nil)
+            store.receive(.success(inspection), for: service)
+            precondition(store.snapshot != nil && store.current.failure == nil && !store.showSetup)
+            store.showSetup = true
+            store.receive(.failure(QuotaError(message: "login", issue: .loginRequired)), for: service)
+            store.finishSetup()
+            precondition(!store.showSetup && store.snapshot == nil)
+            store.showSetup = true
+            store.receive(.success(inspection), for: service)
+            precondition(store.showSetup && store.error == nil)
+            store.finishSetup()
+            precondition(!store.showSetup)
+            store.showSetup = true
+            store.select(other)
+            store.select(service)
+            precondition(!store.showSetup)
+            store.showSetup = true
+            store.endPanelSession()
+            precondition(!store.showSetup)
+        }
         store.select(.codex)
         precondition(!store.showSetup && store.error == nil && store.snapshot?.mainWindow?.remaining == 60)
         precondition(store.snapshot?.rateLimitResetCredits?.availableCount == 2 && store.menuSource == .antigravity)

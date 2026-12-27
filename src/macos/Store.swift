@@ -18,7 +18,8 @@ enum Service: String, CaseIterable, Identifiable {
 struct ServiceState {
     var inspection: Inspection?
     var updatedAt: Date?
-    var error: String?
+    var failure: QuotaError?
+    var error: String? { failure?.message }
     var request: UUID?
     var lastAttempt = Date.distantPast
     var tier: String?
@@ -32,14 +33,16 @@ struct ServiceState {
         nextTierCheck = .distantPast
     }
 
-    var showSetup = false
     var loading: Bool { request != nil }
     var snapshot: Snapshot? { inspection?.snapshot }
 }
 
 final class Store: ObservableObject {
     @Published private(set) var enabled: Set<Service>
-    @Published private(set) var selected: Service
+    @Published private(set) var selected: Service {
+        didSet { if selected != oldValue { manualSetup = false } }
+    }
+    @Published private var manualSetup = false
     @Published private(set) var firstLaunch: Bool
     @Published private(set) var states: [Service: ServiceState] = [:]
     @Published var menuSource: Service {
@@ -54,13 +57,10 @@ final class Store: ObservableObject {
     var snapshot: Snapshot? { current.snapshot }
     var updatedAt: Date? { current.updatedAt }
     var loading: Bool { current.loading }
-    var error: String? {
-        get { current.error }
-        set { states[selected, default: ServiceState()].error = newValue }
-    }
+    var error: String? { current.error }
     var showSetup: Bool {
-        get { firstLaunch || current.showSetup }
-        set { states[selected, default: ServiceState()].showSetup = newValue }
+        get { firstLaunch || manualSetup }
+        set { manualSetup = newValue }
     }
     var groups: [(String, Bucket)] {
         let items = states[.antigravity]?.snapshot?.buckets ?? []
@@ -205,11 +205,11 @@ final class Store: ObservableObject {
             }
             state.inspection = inspection
             state.updatedAt = Date()
-            state.error = nil
+            state.failure = nil
         case .failure(let error):
-            state.error = error.localizedDescription
-            if (error as? QuotaError)?.issue != nil {
-                state.showSetup = true
+            state.failure = error as? QuotaError ?? QuotaError(message: error.localizedDescription)
+            // A signed-out account's quota must not be shown for the next login.
+            if state.failure?.issue == .loginRequired {
                 state.clearTier()
                 state.inspection = nil
                 state.updatedAt = nil
@@ -241,34 +241,52 @@ final class Store: ObservableObject {
             }
         }
     }
-    func endPanelSession() { panelSession = UUID() }
+    func endPanelSession() {
+        manualSetup = false
+        panelSession = UUID()
+    }
     func finishSetup() {
-        guard snapshot != nil else { return }
-        settings.set(true, forKey: "hasCompletedSetup")
-        settings.set(enabled.map(\.rawValue), forKey: "services")
-        firstLaunch = false
+        if firstLaunch {
+            guard snapshot != nil, error == nil else { return }
+            settings.set(true, forKey: "hasCompletedSetup")
+            settings.set(enabled.map(\.rawValue), forKey: "services")
+            firstLaunch = false
+        }
         showSetup = false
     }
     func copyCommand(_ command: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(command, forType: .string)
     }
+    private func reportActionFailure(_ failure: QuotaError, for service: Service) {
+        guard enabled.contains(service) else { return }
+        states[service, default: ServiceState()].failure = failure
+        onChange?()
+    }
     func openLogin() {
-        if selected == .antigravity { states[.antigravity]?.clearTier() }
-        guard let path = CLIReader.locate(selected) else { error = "请先安装或选择 CLI。"; return }
+        let service = selected
+        if service == .antigravity { states[.antigravity]?.clearTier() }
+        guard let path = CLIReader.locate(service) else {
+            reportActionFailure(QuotaError(message: "请先安装或选择 CLI。", issue: .missingCLI), for: service)
+            return
+        }
         do {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(AppVersion.bundleIdentifier, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let file = directory.appendingPathComponent("\(selected.title)-login.command")
+            let file = directory.appendingPathComponent("\(service.title)-login.command")
             let searchPath = CLIReader.environment(for: path)["PATH"] ?? "/usr/bin:/bin"
-            let script = "#!/bin/zsh\nexport PATH=\(CLIReader.shellQuote(searchPath))\n\(CLIReader.shellQuote(path)) login\nprint '\n完成后返回近星点，点击重新检测。'\n"
+            let script = "#!/bin/zsh\nexport PATH=\(CLIReader.shellQuote(searchPath))\n\(CLIReader.shellQuote(path)) login\nprint '\n完成后返回近星点，刷新额度。'\n"
             try script.write(to: file, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"), configuration: configuration) { _, failure in
-                if let failure { DispatchQueue.main.async { self.error = failure.localizedDescription } }
+                if let failure {
+                    DispatchQueue.main.async {
+                        self.reportActionFailure(QuotaError(message: failure.localizedDescription), for: service)
+                    }
+                }
             }
-        } catch { self.error = error.localizedDescription }
+        } catch { reportActionFailure(QuotaError(message: error.localizedDescription), for: service) }
     }
     func chooseCLI() {
         let panel = NSOpenPanel()
@@ -276,10 +294,13 @@ final class Store: ObservableObject {
         panel.message = "选择 \(selected.title) CLI 可执行文件"
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
-            guard FileManager.default.isExecutableFile(atPath: url.path) else { error = "所选文件不可执行。"; return }
+            guard FileManager.default.isExecutableFile(atPath: url.path) else {
+                reportActionFailure(QuotaError(message: "所选文件不可执行。", issue: .incompatibleCLI), for: selected)
+                return
+            }
             let service = selected
             settings.set(url.path, forKey: service.pathKey)
-            states[service] = ServiceState(showSetup: showSetup)
+            states[service] = ServiceState()
             refresh()
         }
     }

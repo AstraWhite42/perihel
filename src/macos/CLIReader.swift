@@ -63,8 +63,15 @@ final class CLIReader {
         return environment
     }
     static func read() throws -> Snapshot { try inspect().snapshot }
+    static func requiresLogin(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        let markers = ["unauthorized", "not authenticated", "not logged in", "not signed in",
+                       "login required", "please login", "please log in", "please sign in",
+                       "log in again", "sign in again", "token expired", "token has expired", "requires chatgpt"]
+        return markers.contains { lower.contains($0) } || lower.range(of: #"\b401\b"#, options: .regularExpression) != nil
+    }
     static func inspect() throws -> Inspection {
-        guard let path = locate() else { throw QuotaError(message: "尚未找到 Codex CLI。安装后点击重新检测，或选择已有的 CLI。", issue: .missingCLI) }
+        guard let path = locate() else { throw QuotaError(message: "尚未找到 Codex CLI，请安装或选择已有的 CLI。", issue: .missingCLI) }
         let cliVersion = try version(at: path)
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
@@ -108,16 +115,16 @@ final class CLIReader {
                     if error["code"] as? Int == -32601 {
                         throw QuotaError(message: "当前 CLI 缺少所需接口，请更新 Codex CLI 后重试。", issue: .incompatibleCLI)
                     }
-                    let lower = message.lowercased()
-                    let authFailure = ["unauthorized", "401", "not authenticated", "not logged", "login", "sign in", "token expired", "requires chatgpt"].contains { lower.contains($0) }
-                    throw QuotaError(message: message, issue: authFailure ? .loginRequired : nil)
+                    throw QuotaError(message: message, issue: requiresLogin(message) ? .loginRequired : nil)
                 }
                 if id == 1 {
                     try send(["method": "initialized"])
                     try send(["id": 2, "method": "account/read", "params": ["refreshToken": false]])
                 } else if id == 2 {
-                    let result = response["result"] as? [String: Any]
-                    let account = result?["account"] as? [String: Any]
+                    guard let result = response["result"] as? [String: Any], let value = result["account"] else {
+                        throw QuotaError(message: "未能读取 Codex 账户信息，请稍后重试。")
+                    }
+                    let account = value as? [String: Any]
                     guard let type = account?["type"] as? String, ["chatgpt", "chatgptAuthTokens"].contains(type) else {
                         throw QuotaError(message: "请在 Codex CLI 中登录你的 ChatGPT 订阅账户。API Key 登录不能用于订阅额度监控。", issue: .loginRequired)
                     }

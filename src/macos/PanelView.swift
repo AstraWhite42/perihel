@@ -78,7 +78,7 @@ struct SetupView: View {
                 }.font(.caption)
             }.padding(12).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 9) {
-                Label(codex ? "2 · 登录 ChatGPT 账户" : "2 · 登录 Google 账户", systemImage: store.snapshot != nil ? "checkmark.circle.fill" : "circle")
+                Label(codex ? "2 · 登录 ChatGPT 账户" : "2 · 登录 Google 账户", systemImage: store.snapshot != nil && store.error == nil ? "checkmark.circle.fill" : "circle")
                     .font(.headline)
                 Text("完成浏览器授权后，返回这里重新检测。API 密钥不适用于订阅额度查询。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -95,7 +95,8 @@ struct SetupView: View {
             HStack {
                 Button(store.loading ? "正在检测…" : "重新检测") { store.refresh() }.disabled(store.loading)
                 Spacer()
-                Button(store.firstLaunch ? "开始使用" : "查看额度") { store.finishSetup() }.disabled(store.snapshot == nil)
+                Button(store.firstLaunch ? "开始使用" : "返回额度页") { store.finishSetup() }
+                    .disabled(store.firstLaunch && (store.snapshot == nil || store.error != nil))
                     .buttonStyle(.borderedProminent)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -278,8 +279,33 @@ struct PanelView: View {
         }.padding(.horizontal, 14).padding(.vertical, 12)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
     }
+    private func refreshNotice(_ failure: QuotaError) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(failure.message).font(.callout).foregroundStyle(Color.panelText)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                HStack(spacing: 8) {
+                    if store.snapshot != nil {
+                        Text("正在显示上次的额度").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if failure.issue == .loginRequired {
+                        Button("重新登录…") { store.openLogin() }
+                            .help("打开终端登录 \(store.selected.title)")
+                    } else if failure.issue != nil || store.snapshot == nil {
+                        Button("连接与登录…") { store.showSetup = true }
+                    }
+                    Button(store.loading ? "正在重试…" : "重试") { store.refresh() }
+                }.controlSize(.small).disabled(store.loading)
+            }
+        }.padding(12).background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if !store.showSetup, let failure = store.current.failure {
+                refreshNotice(failure)
+            }
             if store.showSetup {
                 SetupView(store: store)
             } else if let snapshot = store.snapshot {
@@ -332,16 +358,6 @@ struct PanelView: View {
                 }
             } else if store.error == nil {
                 Text("正在读取 \(store.selected.title) 额度…").foregroundStyle(.secondary).padding(.vertical, 24)
-            }
-            if !store.showSetup, let error = store.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).textSelection(.enabled)
-                if store.snapshot == nil {
-                    HStack {
-                        Button("连接与登录…") { store.showSetup = true }
-                        Spacer()
-                        Button("重试") { store.refresh() }.disabled(store.loading)
-                    }
-                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
