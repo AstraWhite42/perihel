@@ -112,6 +112,9 @@ struct SetupView: View {
 }
 typealias ViewState<Value> = SwiftUI.State<Value>
 struct PanelView: View {
+    private static let width: CGFloat = 400
+    private static let inset: CGFloat = 16
+    private static let scrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
     @ObservedObject var store: Store
     @ViewState private var contentHeight: CGFloat = 320
     @ViewState private var showCredits = false
@@ -120,8 +123,8 @@ struct PanelView: View {
         self.store = store
         _showCredits = ViewState(initialValue: expanded)
     }
-    private var nearestExpiry: Date? {
-        store.snapshot?.rateLimitResetCredits?.credits?.compactMap { $0.expiresAt }.min().map(Date.init(timeIntervalSince1970:))
+    private var hasCreditDetails: Bool {
+        store.snapshot?.rateLimitResetCredits?.details.isEmpty == false
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -206,11 +209,15 @@ struct PanelView: View {
             let service = store.selected
             ScrollView {
                 content
+                    .frame(width: Self.width - 2 * Self.inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .background(GeometryReader { geometry in
                         Color.clear.preference(key: ContentHeightKey.self, value: geometry.size.height)
                     })
             }
+            // Let the scroller use the trailing margin without resizing the cards.
+            .padding(.trailing, -Self.scrollerWidth)
             .frame(height: min(contentHeight, 560))
             .onPreferenceChange(ContentHeightKey.self) { height in
                 guard service == store.selected else { return }
@@ -218,7 +225,10 @@ struct PanelView: View {
             }
             .id(service)
 
-        }.padding(16).frame(width: 400)
+        }.padding(Self.inset).frame(width: Self.width)
+        .onChange(of: hasCreditDetails) { available in
+            if !available { showCredits = false }
+        }
         .background {
             if store.theme == .readable {
                 Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
@@ -274,7 +284,7 @@ struct PanelView: View {
                 }
             }
             QuotaWindows(resetNews: store.resetNews, showsResetNews: codex && key == "codex",
-                         resetCredits: snapshot.rateLimitResetCredits?.credits ?? [],
+                         resetCredits: snapshot.rateLimitResetCredits?.details ?? [],
                          group: group, now: store.now, progressStyle: store.progressStyle)
         }.padding(.horizontal, 14).padding(.vertical, 12)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
@@ -315,50 +325,58 @@ struct PanelView: View {
                 }
                 .id(store.panelSession)
                 if groups.isEmpty { Text("当前账户未返回额度窗口。").foregroundStyle(.secondary) }
-                if snapshot.rateLimitResetCredits != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button { showCredits.toggle() } label: {
-                        HStack {
-                            Group {
-                                Text("可用重置").font(.subheadline.weight(.medium))
-                                Text(snapshot.rateLimitResetCredits?.availableCount.map { "\($0) 次" } ?? "暂无数据").font(.subheadline.weight(.semibold))
-                            }.foregroundStyle(Color.panelText)
-                            Spacer()
-                            if let nearestExpiry {
-                                Text("最近到期 \(creditExpirySummary(nearestExpiry, now: store.now))")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
-                                    .help("到期时间：\(dateText(nearestExpiry))\n\(creditTimeRemaining(nearestExpiry, now: store.now))")
-                            }
-                            if let credits = snapshot.rateLimitResetCredits?.credits, !credits.isEmpty {
-                                Image(systemName: showCredits ? "chevron.up" : "chevron.down")
-                                    .foregroundStyle(.secondary).frame(width: 20, height: 20)
-                            }
-                        }.frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .disabled(snapshot.rateLimitResetCredits?.credits?.isEmpty != false)
-                        .help(showCredits ? "收起到期明细" : "展开到期明细")
-                        .accessibilityLabel(showCredits ? "收起重置机会明细" : "展开重置机会明细")
-                    if showCredits, let credits = snapshot.rateLimitResetCredits?.credits {
-                        Divider()
-                        ForEach(Array(credits.sorted { ($0.expiresAt ?? .infinity) < ($1.expiresAt ?? .infinity) }.enumerated()), id: \.offset) { index, credit in
-                            HStack {
-                                Text("重置机会 \(index + 1)").foregroundStyle(.secondary)
-                                Spacer()
-                                let expiry = credit.expiresAt.map(Date.init(timeIntervalSince1970:))
-                                Text(expiry.map { creditExpirySummary($0, now: store.now) } ?? "未提供到期时间")
-                                    .foregroundStyle(Color.panelText)
-                                    .lineLimit(1).minimumScaleFactor(0.85)
-                                    .help("到期时间：\(dateText(expiry))\n\(creditTimeRemaining(expiry, now: store.now))")
-                            }.font(.caption).monospacedDigit()
-                        }
-                    }
-                }.padding(.horizontal, 2)
+                if let resets = snapshot.rateLimitResetCredits {
+                    creditsFooter(resets)
                 }
             } else if store.error == nil {
                 Text("正在读取 \(store.selected.title) 额度…").foregroundStyle(.secondary).padding(.vertical, 24)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func creditsFooter(_ resets: Resets) -> some View {
+        let credits = resets.details
+        let count = HStack {
+            Text("可用重置").font(.subheadline.weight(.medium))
+            Text(resets.availableCount.map { "\($0) 次" } ?? "暂无数据").font(.subheadline.weight(.semibold))
+        }.foregroundStyle(Color.panelText)
+        return VStack(alignment: .leading, spacing: 8) {
+            if credits.isEmpty {
+                count.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Button { showCredits.toggle() } label: {
+                    HStack {
+                        count
+                        Spacer()
+                        if let nearest = credits.compactMap(\.expiresAt).min() {
+                            let expiry = Date(timeIntervalSince1970: nearest)
+                            Text("最近到期 \(creditExpirySummary(expiry, now: store.now))")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+                                .help("到期时间：\(dateText(expiry))\n\(creditTimeRemaining(expiry, now: store.now))")
+                        }
+                        Image(systemName: showCredits ? "chevron.up" : "chevron.down")
+                            .foregroundStyle(.secondary).frame(width: 20, height: 20)
+                    }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help(showCredits ? "收起到期明细" : "展开到期明细")
+                    .accessibilityLabel(showCredits ? "收起重置机会明细" : "展开重置机会明细")
+                if showCredits {
+                    Divider()
+                    let sorted = credits.sorted { ($0.expiresAt ?? .infinity) < ($1.expiresAt ?? .infinity) }
+                    ForEach(Array(sorted.enumerated()), id: \.offset) { index, credit in
+                        HStack {
+                            Text("重置机会 \(index + 1)").foregroundStyle(.secondary)
+                            Spacer()
+                            let expiry = credit.expiresAt.map(Date.init(timeIntervalSince1970:))
+                            Text(expiry.map { creditExpirySummary($0, now: store.now) } ?? "未提供到期时间")
+                                .foregroundStyle(Color.panelText)
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                                .help("到期时间：\(dateText(expiry))\n\(creditTimeRemaining(expiry, now: store.now))")
+                        }.font(.caption).monospacedDigit()
+                    }
+                }
+            }
+        }.padding(.horizontal, 2)
     }
 }

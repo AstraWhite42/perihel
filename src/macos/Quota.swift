@@ -58,7 +58,13 @@ struct Bucket: Codable {
     }
 }
 struct ResetCredit: Codable { let expiresAt: Double? }
-struct Resets: Codable { let availableCount: Int?; let credits: [ResetCredit]? }
+struct Resets: Codable {
+    let availableCount: Int?
+    let credits: [ResetCredit]?
+
+    // The server may report zero before the individual expiry records disappear.
+    var details: [ResetCredit] { availableCount == 0 ? [] : (credits ?? []) }
+}
 struct Snapshot: Codable {
     let rateLimits: Bucket?
     let rateLimitsByLimitId: [String: Bucket]?

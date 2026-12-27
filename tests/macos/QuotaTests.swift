@@ -30,6 +30,15 @@ struct QuotaTests {
         precondition(group.orderedWindows[2].1.remainingText == "8 次")
         precondition(quotas.rateLimitResetCredits == nil && !quotas.hasExpiredWindow(at: now))
         precondition(quotas.hasExpiredWindow(at: now.addingTimeInterval(3600)))
+        let expiry = now.addingTimeInterval(3600)
+        let credits = [ResetCredit(expiresAt: expiry.timeIntervalSince1970)]
+        let available = Resets(availableCount: 1, credits: credits)
+        let consumed = Resets(availableCount: 0, credits: credits)
+        precondition(weekly.resetExpiryDates(available.details) == [expiry])
+        precondition(consumed.details.isEmpty && weekly.resetExpiryDates(consumed.details).isEmpty)
+        precondition(Resets(availableCount: 0, credits: []).details.isEmpty)
+        precondition(Resets(availableCount: 1, credits: nil).details.isEmpty)
+        precondition(Resets(availableCount: nil, credits: credits).details.count == 1)
         let unused = try read("""
         [{"name":"Gemini","buckets":[
           {"window":"weekly","remaining_fraction":1,"reset_time":"2026-01-08T00:00:00Z"},
