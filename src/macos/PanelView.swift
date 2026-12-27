@@ -2,11 +2,16 @@ import AppKit
 import SwiftUI
 import Darwin
 
+extension Color {
+    static let panelText = Color.primary.opacity(0.74)
+}
+
 private struct ContentHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 struct UsageInfoView: View {
+    var service: Service = .codex
     let close: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -16,9 +21,13 @@ struct UsageInfoView: View {
                 Button(action: close) { Image(systemName: "xmark").frame(width: 22, height: 22) }
                     .buttonStyle(.borderless).accessibilityLabel("关闭说明")
             }
-            section("理论用量", "按当前时间在额度窗口中的进度，计算匀速消耗时的理论已用和剩余百分比。它是消费节奏参考，不代表额度随时间补充。")
+            section("理论用量", "彩色进度条表示实际已用，竖线表示按时间匀速消耗的理论用量。它是消费节奏参考，不代表额度随时间补充。")
             section("窗口时间", "开始时间由“下次重置时间 − 窗口长度”推算。所有时间使用系统时区：\(TimeZone.current.identifier)。")
-            section("重置机会", "可用次数以服务端返回值为准。到期明细可能不完整；未提供到期时间不代表永久有效。")
+            if service == .codex {
+                section("重置机会", "橙色菱形标记重置机会到期时间，紫旗标记公开预告时间。可用次数以服务端返回值为准，到期明细可能不完整。")
+            } else {
+                section("模型组", "同组模型共享额度。悬停组名可查看模型列表。多组时，点击图钉可将该组固定到菜单栏。满额且重置时间未确定时，暂不显示倒计时和预算。")
+            }
             Divider()
             VStack(alignment: .leading, spacing: 4) {
                 Text("近星点 \(AppVersion.version)（构建 \(AppVersion.build)）").font(.subheadline.weight(.medium))
@@ -38,50 +47,55 @@ struct UsageInfoView: View {
 }
 struct SetupView: View {
     @ObservedObject var store: Store
-    private var installed: Bool { CLIReader.locate() != nil }
+    private var service: Service { store.selected }
+    private var codex: Bool { service == .codex }
+    private var path: String? { CLIReader.locate(service) }
+    private var installed: Bool { path != nil }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("连接你的 Codex").font(.title3.weight(.semibold))
-            Text("近星点复用本机 CLI 登录，只读取订阅额度。每位使用者登录自己的 ChatGPT 账户。")
+            Text("连接 \(service.title)").font(.title3.weight(.semibold))
+            Text(codex ? "使用本机 Codex CLI 和 ChatGPT 订阅账户读取额度。" : "使用本机 agy 读取模型组额度。已在 Antigravity 登录时，可直接重新检测。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 9) {
-                Label("1 · 安装 Codex CLI", systemImage: installed ? "checkmark.circle.fill" : "circle")
+                Label("1 · 安装 \(service.title) CLI", systemImage: installed ? "checkmark.circle.fill" : "circle")
                     .font(.headline)
                 if installed {
-                    Text(store.cliVersion ?? "已找到 CLI，请完成登录检测。")
+                    Text(store.current.inspection?.cliVersion ?? (codex ? "已找到 Codex CLI" : "已找到 agy，需要 1.5.22 或更高版本"))
                         .font(.caption).foregroundStyle(.secondary)
-                    Text(CLIReader.locate() ?? "").font(.caption2).foregroundStyle(.secondary)
+                    Text(path ?? "").font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(2).textSelection(.enabled)
-                } else {
+                } else if codex {
                     Text("已安装 Homebrew 时，可在终端执行以下命令：")
                         .font(.caption).foregroundStyle(.secondary)
                     command("brew install --cask codex")
+                } else {
+                    Text("请按官方说明安装 agy 1.5.22 或更高版本。").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Link("安装与更新说明", destination: URL(string: "https://learn.chatgpt.com/docs/codex/cli")!)
+                    Link("安装与更新说明", destination: URL(string: codex ? "https://learn.chatgpt.com/docs/codex/cli" : "https://antigravity.google/docs/getting-started/?tab=cli")!)
                     Spacer()
                     Button("选择已有 CLI…") { store.chooseCLI() }.disabled(store.loading)
                 }.font(.caption)
             }.padding(12).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 9) {
-                Label("2 · 登录 ChatGPT 账户", systemImage: store.snapshot != nil ? "checkmark.circle.fill" : "circle")
+                Label(codex ? "2 · 登录 ChatGPT 账户" : "2 · 登录 Google 账户", systemImage: store.snapshot != nil ? "checkmark.circle.fill" : "circle")
                     .font(.headline)
-                Text("使用订阅账户登录，完成浏览器授权后返回这里重新检测。API Key 登录不适用于订阅额度。")
+                Text("完成浏览器授权后，返回这里重新检测。API 密钥不适用于订阅额度查询。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                command(CLIReader.locate().map { CLIReader.shellQuote($0) + " login" } ?? "codex login")
+                command(path.map { CLIReader.shellQuote($0) + " login" } ?? service.executable + " login")
                 Button("打开终端登录…") { store.openLogin() }.disabled(!installed || store.loading)
             }.padding(12).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             if let error = store.error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if store.snapshot != nil {
+            if store.snapshot != nil && store.error == nil {
                 Label("已连接，可以查看额度了。", systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
             }
             HStack {
                 Button(store.loading ? "正在检测…" : "重新检测") { store.refresh() }.disabled(store.loading)
                 Spacer()
-                Button("开始使用") { store.finishSetup() }.disabled(store.snapshot == nil || store.loading)
+                Button(store.firstLaunch ? "开始使用" : "查看额度") { store.finishSetup() }.disabled(store.snapshot == nil)
                     .buttonStyle(.borderedProminent)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -111,8 +125,8 @@ struct PanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(nsImage: EnergyMark.image(remaining: store.snapshot?.mainWindow?.remaining, direction: store.depletionDirection)).foregroundStyle(Color.accentColor)
-                Text("近星点").font(.headline).fixedSize()
+                Image(nsImage: EnergyMark.image(remaining: store.mainWindow(for: store.selected)?.remaining, direction: store.depletionDirection)).foregroundStyle(Color.accentColor)
+                Text("近星点").font(.headline).foregroundStyle(Color.panelText).fixedSize()
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     if store.loading { ProgressView().controlSize(.mini) }
@@ -122,15 +136,46 @@ struct PanelView: View {
                 }.help("\(updateText)\n\(dateText(store.updatedAt))")
                 Button { store.refresh() } label: {
                     toolbarIcon("arrow.clockwise")
-                }.buttonStyle(.plain).disabled(store.loading).help("刷新额度")
+                }.buttonStyle(.plain).disabled(store.loading).help("刷新 \(store.selected.title) 额度")
                 Button { showInfo.toggle() } label: {
                     toolbarIcon("info.circle")
                 }.buttonStyle(.plain)
                     .accessibilityLabel("查看额度说明")
                     .popover(isPresented: $showInfo, arrowEdge: .top) {
-                        UsageInfoView { showInfo = false }
+                        UsageInfoView(service: store.selected) { showInfo = false }
                     }
                 Menu {
+                    if !store.firstLaunch {
+                        if store.enabled.count == 1 {
+                            let other: Service = store.selected == .codex ? .antigravity : .codex
+                            Button("启用 \(other.title)") { store.setEnabled(other, true) }
+                        } else {
+                            Menu("启用的服务") {
+                                ForEach(Service.allCases) { service in
+                                    Toggle(service.title, isOn: Binding(get: { store.enabled.contains(service) },
+                                                                       set: { store.setEnabled(service, $0) }))
+                                }
+                            }
+                        }
+                        if store.enabled.count > 1 || store.groups.count > 1 {
+                            Menu("菜单栏来源") {
+                                if store.enabled.contains(.codex) {
+                                    sourceButton("Codex", selected: store.menuSource == .codex) { store.menuSource = .codex }
+                                }
+                                if store.groups.count > 1 {
+                                    ForEach(store.groups, id: \.0) { key, group in
+                                        sourceButton("Antigravity · " + (group.limitName ?? key),
+                                                     selected: store.menuSource == .antigravity && store.activeGroup?.0 == key) {
+                                            store.pinGroup(key)
+                                        }
+                                    }
+                                } else if store.enabled.contains(.antigravity) {
+                                    sourceButton("Antigravity", selected: store.menuSource == .antigravity) { store.menuSource = .antigravity }
+                                }
+                            }
+                        }
+                        Divider()
+                    }
                     Picker("主题", selection: $store.theme) {
                         ForEach(AppTheme.allCases) { theme in Text(theme.title).tag(theme) }
                     }.pickerStyle(.menu)
@@ -147,13 +192,17 @@ struct PanelView: View {
                         }
                     }.pickerStyle(.menu)
                     Divider()
-                    Button("连接与登录引导…") { store.showSetup = true; store.refresh() }
-                    Button("选择 Codex CLI…") { store.chooseCLI() }
+                    Button("\(store.selected.title) 连接与登录…") { store.showSetup = true; store.refresh() }
+                    Button("选择 \(store.selected.title) CLI…") { store.chooseCLI() }.disabled(store.loading)
                     Divider()
                     Button("退出 近星点") { NSApp.terminate(nil) }
                 } label: { toolbarIcon("gearshape") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize().help("设置")
             }
+            if store.firstLaunch || store.enabled.count > 1 {
+                ServicePicker(store: store)
+            }
+            let service = store.selected
             ScrollView {
                 content
                     .fixedSize(horizontal: false, vertical: true)
@@ -161,10 +210,12 @@ struct PanelView: View {
                         Color.clear.preference(key: ContentHeightKey.self, value: geometry.size.height)
                     })
             }
-            .frame(height: min(contentHeight, 480))
+            .frame(height: min(contentHeight, 560))
             .onPreferenceChange(ContentHeightKey.self) { height in
+                guard service == store.selected else { return }
                 if height > 0 && abs(contentHeight - height) > 0.5 { contentHeight = height }
             }
+            .id(service)
 
         }.padding(16).frame(width: 400)
         .background {
@@ -173,14 +224,15 @@ struct PanelView: View {
             }
         }
     }
+    private func sourceButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
+    }
     private func toolbarIcon(_ name: String) -> some View {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor]))
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) ?? NSImage()
-        image.isTemplate = false
-        return Image(nsImage: image)
-            .renderingMode(.original)
+        Image(systemName: name)
+            .font(.system(size: 13))
+            .foregroundStyle(Color.primary.opacity(0.65))
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
     }
@@ -191,24 +243,60 @@ struct PanelView: View {
         let relative = minutes == 0 ? "刚刚更新" : "\(minutes) 分钟前更新"
         return store.error == nil ? relative : "上次成功：\(shortDate(date))"
     }
+    private func groupCard(_ key: String, _ group: Bucket, snapshot: Snapshot) -> some View {
+        let codex = store.selected == .codex
+        let name = group.limitName ?? (key == "codex" ? "Codex" : key)
+        let rawPlan = group.planType ?? store.current.planType
+        let tier = codex ? planName(rawPlan) : rawPlan
+        let canPin = codex ? store.enabled.count > 1 && key == snapshot.buckets.first?.0
+                           : store.enabled.count > 1 || store.groups.count > 1
+        let pinned = store.menuSource == store.selected && (codex || store.activeGroup?.0 == key)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Text(name).font(.headline).foregroundStyle(Color.panelText).help(group.detail ?? name)
+                if let tier {
+                    Text("· " + tier).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Text(TimeZone.current.identifier).font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                if canPin {
+                    Button {
+                        if codex { store.menuSource = .codex } else { store.pinGroup(key) }
+                    } label: {
+                        Image(systemName: pinned ? "pin.fill" : "pin")
+                            .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
+                            .frame(width: 22, height: 20).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .help(pinned ? "菜单栏正在显示 " + name : "在菜单栏显示 " + name)
+                        .accessibilityLabel(pinned ? "已固定 " + name : "将 " + name + " 固定到菜单栏")
+                }
+            }
+            QuotaWindows(resetNews: store.resetNews, showsResetNews: codex && key == "codex",
+                         resetCredits: snapshot.rateLimitResetCredits?.credits ?? [],
+                         group: group, now: store.now, progressStyle: store.progressStyle)
+        }.padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+    }
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             if store.showSetup {
                 SetupView(store: store)
             } else if let snapshot = store.snapshot {
-                ForEach(snapshot.buckets, id: \.0) { key, bucket in
-                    let name = bucket.limitName ?? (key == "codex" ? "Codex" : key)
-                    ForEach(bucket.orderedWindows, id: \.0) { _, window in
-                        WindowView(resetNews: store.resetNews, showsResetNews: key == "codex", resetCredits: snapshot.rateLimitResetCredits?.credits ?? [], title: windowTitle(name, window, plan: bucket.planType ?? store.planType), window: window, now: store.now, progressStyle: store.progressStyle).id(store.panelSession)
-                    }
+                let groups = store.selected == .antigravity ? store.groups : snapshot.buckets
+                ForEach(groups, id: \.0) { key, group in
+                    groupCard(key, group, snapshot: snapshot)
                 }
-                if snapshot.buckets.isEmpty { Text("当前账户未返回额度窗口。").foregroundStyle(.secondary) }
+                .id(store.panelSession)
+                if groups.isEmpty { Text("当前账户未返回额度窗口。").foregroundStyle(.secondary) }
                 if snapshot.rateLimitResetCredits != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     Button { showCredits.toggle() } label: {
                         HStack {
-                            Text("可用重置").font(.subheadline.weight(.medium))
-                            Text(snapshot.rateLimitResetCredits?.availableCount.map { "\($0) 次" } ?? "暂无数据").font(.subheadline.weight(.semibold))
+                            Group {
+                                Text("可用重置").font(.subheadline.weight(.medium))
+                                Text(snapshot.rateLimitResetCredits?.availableCount.map { "\($0) 次" } ?? "暂无数据").font(.subheadline.weight(.semibold))
+                            }.foregroundStyle(Color.panelText)
                             Spacer()
                             if let nearestExpiry {
                                 Text("最近到期 \(creditExpirySummary(nearestExpiry, now: store.now))")
@@ -234,6 +322,7 @@ struct PanelView: View {
                                 Spacer()
                                 let expiry = credit.expiresAt.map(Date.init(timeIntervalSince1970:))
                                 Text(expiry.map { creditExpirySummary($0, now: store.now) } ?? "未提供到期时间")
+                                    .foregroundStyle(Color.panelText)
                                     .lineLimit(1).minimumScaleFactor(0.85)
                                     .help("到期时间：\(dateText(expiry))\n\(creditTimeRemaining(expiry, now: store.now))")
                             }.font(.caption).monospacedDigit()
@@ -242,10 +331,17 @@ struct PanelView: View {
                 }.padding(.horizontal, 2)
                 }
             } else if store.error == nil {
-                Text("正在读取本机 Codex 账户额度…").foregroundStyle(.secondary).padding(.vertical, 24)
+                Text("正在读取 \(store.selected.title) 额度…").foregroundStyle(.secondary).padding(.vertical, 24)
             }
             if !store.showSetup, let error = store.error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                if store.snapshot == nil {
+                    HStack {
+                        Button("连接与登录…") { store.showSetup = true }
+                        Spacer()
+                        Button("重试") { store.refresh() }.disabled(store.loading)
+                    }
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

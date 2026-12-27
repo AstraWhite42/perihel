@@ -18,18 +18,19 @@ struct Inspection {
 }
 
 final class CLIReader {
-    static func locate() -> String? {
-        if let index = CommandLine.arguments.firstIndex(of: "--cli-path"), CommandLine.arguments.count > index + 1 {
+    static func locate(_ service: Service = .codex) -> String? {
+        if let index = CommandLine.arguments.firstIndex(of: service == .codex ? "--cli-path" : "--agy-path"), CommandLine.arguments.count > index + 1 {
             let path = CommandLine.arguments[index + 1]
             return FileManager.default.isExecutableFile(atPath: path) ? path : nil
         }
-        let custom = UserDefaults.standard.string(forKey: "cliPath")
+        let custom = UserDefaults.standard.string(forKey: service.pathKey)
+        let name = service.executable
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let paths = [custom, "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-                     home.appendingPathComponent(".local/bin/codex").path,
-                     home.appendingPathComponent(".npm-global/bin/codex").path,
-                     home.appendingPathComponent(".volta/bin/codex").path].compactMap { $0 }
-            + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { "\($0)/codex" }
+        let paths = [custom, "/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)",
+                     home.appendingPathComponent(".local/bin/\(name)").path,
+                     home.appendingPathComponent(".npm-global/bin/\(name)").path,
+                     home.appendingPathComponent(".volta/bin/\(name)").path].compactMap { $0 }
+            + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { "\($0)/\(name)" }
         return paths.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
     static func shellQuote(_ value: String) -> String {

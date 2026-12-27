@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         installFocusObservers()
         store.onChange = { [weak self] in self?.updateTitle() }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
-        updateTitle(); store.refresh()
+        updateTitle(); store.refreshAll()
         if store.showSetup {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.toggle() }
         }
@@ -63,21 +63,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return panel
     }
     func updateTitle() {
-        let expired = store.snapshot?.hasExpiredWindow(at: store.now) ?? false
-        let remaining = store.snapshot?.mainWindow?.remaining
+        let source = store.menuSource
+        let state = store.states[source] ?? ServiceState()
+        let window = store.mainWindow(for: source)
+        let expired = store.menuHasExpiredWindow(at: store.now)
+        let remaining = window?.remaining
         let level = EnergyMark.level(remaining)
         if renderedLevel != level || renderedDirection != store.depletionDirection {
             status.button?.image = EnergyMark.image(remaining: remaining, direction: store.depletionDirection)
             renderedLevel = level
             renderedDirection = store.depletionDirection
         }
-        let value = store.menuBarDisplay.text(window: store.snapshot?.mainWindow, now: store.now)
-        let warning = store.error != nil || expired ? " !" : ""
-        status.button?.title = store.menuBarDisplay == .iconOnly ? "" : " " + (value ?? (store.loading ? "…" : "—")) + warning
-        let budget = MenuBarDisplay.budget.text(window: store.snapshot?.mainWindow, now: store.now)
-        let description = remaining.map { "Codex 剩余额度 \(Int($0.rounded()))%" } ?? "Codex 订阅额度"
+        let value = store.menuBarDisplay.text(window: window, now: store.now)
+        let warning = state.error != nil || expired ? " !" : ""
+        status.button?.title = store.menuBarDisplay == .iconOnly ? "" : " " + (value ?? (state.loading ? "…" : "—")) + warning
+        let budget = MenuBarDisplay.budget.text(window: window, now: store.now)
+        let name = source == .antigravity ? [source.title, store.activeGroup?.1.limitName].compactMap { $0 }.joined(separator: " · ") : source.title
+        let description = window.map { "\(name) 剩余额度 \($0.remainingText)" } ?? "\(name) 订阅额度"
         let budgetDescription = budget.map { "\n预算偏差 \($0)\n正值领先，负值落后" } ?? ""
-        status.button?.toolTip = store.error ?? "近星点 · " + description + budgetDescription
+        status.button?.toolTip = "近星点 · " + description + budgetDescription + (state.error.map { "\n" + $0 } ?? "")
         status.button?.setAccessibilityLabel(description + budgetDescription)
     }
     @objc func toggle() {
@@ -85,11 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         else if let button = status.button {
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            if !store.loading { store.refresh() }
+            store.refreshAll(minimumInterval: 10)
         }
     }
     func popoverDidClose(_ notification: Notification) {
         store.endPanelSession()
     }
-    @objc func wake() { store.refresh() }
+    @objc func wake() { store.refreshAll() }
 }

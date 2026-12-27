@@ -53,12 +53,26 @@ func planName(_ raw: String?) -> String {
     ]
     return names[raw] ?? raw
 }
-func windowTitle(_ name: String, _ window: Window, plan: String?) -> String {
-    let name = "\(name) · \(planName(plan))"
-    guard let minutes = window.windowDurationMins, minutes > 0 else { return name }
+func windowTitle(_ name: String, _ window: Window, plan: String?, service: Service) -> String {
+    let tier = service == .codex ? planName(plan) : plan
+    let name = [name, tier].compactMap { $0 }.joined(separator: " · ")
+    guard let label = windowLabel(window) else { return name }
+    return "\(name) · \(label)"
+}
+func windowLabel(_ window: Window, compact: Bool = false) -> String? {
+    if let label = window.limitLabel { return label }
+    guard let minutes = window.windowDurationMins, minutes > 0 else { return nil }
     let duration: String
     if minutes.truncatingRemainder(dividingBy: 1440) == 0 { duration = "\(Int(minutes / 1440)) 天" }
     else if minutes.truncatingRemainder(dividingBy: 60) == 0 { duration = "\(Int(minutes / 60)) 小时" }
     else { duration = "\(Int(minutes)) 分钟" }
-    return "\(name) · \(duration)窗口"
+    return compact ? duration : "\(duration)窗口"
+}
+
+func parseISODate(_ value: String) -> Date? {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = formatter.date(from: value) { return date }
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter.date(from: value)
 }

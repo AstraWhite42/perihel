@@ -6,9 +6,16 @@ struct Window: Codable {
     let usedPercent: Double?
     let windowDurationMins: Double?
     let resetsAt: Double?
+    var remainingCount: Int? = nil
+    var limitLabel: String? = nil
+    var fullWithoutReset: Bool { usedPercent == 0 && end == nil }
     var isWeekly: Bool { windowDurationMins == 10080 }
     var supportsBudgetDetails: Bool { windowDurationMins != 300 }
     var remaining: Double? { usedPercent.map { max(0, min(100, 100 - $0)) } }
+    var remainingText: String {
+        if let remaining { return percent(remaining) }
+        return remainingCount.map { "\($0) 次" } ?? "暂无数据"
+    }
     var end: Date? { resetsAt.map(Date.init(timeIntervalSince1970:)) }
     var start: Date? {
         guard let end, let minutes = windowDurationMins, minutes > 0 else { return nil }
@@ -36,10 +43,17 @@ struct Bucket: Codable {
     let primary: Window?
     let secondary: Window?
     let planType: String?
+    var additional: [Window]? = nil
+    var detail: String? = nil
+    var groupID: String? = nil
+    func hasExpiredWindow(at now: Date) -> Bool {
+        orderedWindows.contains { _, window in window.end.map { $0 <= now } ?? false }
+    }
     var orderedWindows: [(String, Window)] {
-        let windows: [(String, Window)] = [("primary", primary), ("secondary", secondary)].compactMap { key, window in
+        var windows: [(String, Window)] = [("primary", primary), ("secondary", secondary)].compactMap { key, window in
             window.map { (key, $0) }
         }
+        windows += (additional ?? []).enumerated().map { ("extra-\($0.offset)", $0.element) }
         return windows.filter { $0.1.isWeekly } + windows.filter { !$0.1.isWeekly }
     }
 }
@@ -62,7 +76,7 @@ struct Snapshot: Codable {
     var mainWindow: Window? { buckets.first?.1.orderedWindows.first?.1 }
     func hasExpiredWindow(at now: Date) -> Bool {
         buckets.contains { _, bucket in
-            bucket.orderedWindows.contains { _, window in window.end.map { $0 <= now } ?? false }
+            bucket.hasExpiredWindow(at: now)
         }
     }
 }

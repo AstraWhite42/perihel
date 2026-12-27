@@ -1,18 +1,92 @@
 import AppKit
 import SwiftUI
-import Darwin
+
+enum Service: String, CaseIterable, Identifiable {
+    case codex, antigravity
+    var id: String { rawValue }
+    var title: String { self == .codex ? "Codex" : "Antigravity" }
+    var executable: String { self == .codex ? "codex" : "agy" }
+    var pathKey: String { self == .codex ? "cliPath" : "agyPath" }
+    func inspect() throws -> Inspection {
+        switch self {
+        case .codex: return try CLIReader.inspect()
+        case .antigravity: return try AntigravityReader.inspect()
+        }
+    }
+}
+
+struct ServiceState {
+    var inspection: Inspection?
+    var updatedAt: Date?
+    var error: String?
+    var request: UUID?
+    var lastAttempt = Date.distantPast
+    var tier: String?
+    var tierRequest: UUID?
+    var nextTierCheck = Date.distantPast
+    var planType: String? { inspection?.planType ?? tier }
+
+    mutating func clearTier() {
+        tier = nil
+        tierRequest = nil
+        nextTierCheck = .distantPast
+    }
+
+    var showSetup = false
+    var loading: Bool { request != nil }
+    var snapshot: Snapshot? { inspection?.snapshot }
+}
 
 final class Store: ObservableObject {
-    @Published var snapshot: Snapshot?
-    @Published var updatedAt: Date?
-    @Published var error: String?
-    @Published var loading = false
+    @Published private(set) var enabled: Set<Service>
+    @Published private(set) var selected: Service
+    @Published private(set) var firstLaunch: Bool
+    @Published private(set) var states: [Service: ServiceState] = [:]
+    @Published var menuSource: Service {
+        didSet { settings.set(menuSource.rawValue, forKey: "menuSource"); onChange?() }
+    }
+    @Published var antigravityGroup: String {
+        didSet { settings.set(antigravityGroup, forKey: "antigravityGroup"); onChange?() }
+    }
     @Published var now = Date()
     @Published var panelSession = UUID()
-    @Published var cliVersion: String?
-    @Published var planType: String?
-    @Published var setupIssue: SetupIssue?
-    @Published var showSetup: Bool
+    var current: ServiceState { states[selected] ?? ServiceState() }
+    var snapshot: Snapshot? { current.snapshot }
+    var updatedAt: Date? { current.updatedAt }
+    var loading: Bool { current.loading }
+    var error: String? {
+        get { current.error }
+        set { states[selected, default: ServiceState()].error = newValue }
+    }
+    var showSetup: Bool {
+        get { firstLaunch || current.showSetup }
+        set { states[selected, default: ServiceState()].showSetup = newValue }
+    }
+    var groups: [(String, Bucket)] {
+        let items = states[.antigravity]?.snapshot?.buckets ?? []
+        return items.sorted { left, right in
+            func isGemini(_ group: (String, Bucket)) -> Bool {
+                group.1.groupID == "gemini" || group.0.lowercased().hasPrefix("gemini")
+            }
+            return isGemini(left) && !isGemini(right)
+        }
+    }
+    var activeGroup: (String, Bucket)? {
+        let items = groups
+        return items.first { $0.1.groupID == antigravityGroup || $0.0 == antigravityGroup } ?? items.first
+    }
+    func pinGroup(_ key: String) {
+        guard let group = groups.first(where: { $0.0 == key }) else { return }
+        antigravityGroup = group.1.groupID ?? key
+        menuSource = .antigravity
+    }
+    func menuHasExpiredWindow(at date: Date) -> Bool {
+        if menuSource == .antigravity { return activeGroup?.1.hasExpiredWindow(at: date) ?? false }
+        return states[menuSource]?.snapshot?.hasExpiredWindow(at: date) ?? false
+    }
+    func mainWindow(for service: Service) -> Window? {
+        service == .antigravity ? activeGroup?.1.orderedWindows.first?.1 : states[service]?.snapshot?.mainWindow
+    }
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
             settings.set(menuBarDisplay.rawValue, forKey: "menuBarDisplay")
@@ -31,12 +105,24 @@ final class Store: ObservableObject {
     var onChange: (() -> Void)?
     private let settings: UserDefaults
     private var timer: Timer?
-    let resetNews: ResetNewsFeed
-    private var lastAttempt = Date.distantPast
+    @Published private(set) var resetNews: ResetNewsFeed
+    private let automaticRefresh: Bool
     init(automaticRefresh: Bool = true, settings: UserDefaults = .standard) {
         self.settings = settings
-        resetNews = ResetNewsFeed(automaticRefresh: automaticRefresh)
-        showSetup = !settings.bool(forKey: "hasCompletedSetup")
+        self.automaticRefresh = automaticRefresh
+        let fresh = !settings.bool(forKey: "hasCompletedSetup")
+        firstLaunch = fresh
+        var services = Set((settings.stringArray(forKey: "services") ?? []).compactMap(Service.init(rawValue:)))
+        if services.isEmpty {
+            services = fresh && CLIReader.locate() == nil && CLIReader.locate(.antigravity) != nil ? [.antigravity] : [.codex]
+        }
+        let source = Service(rawValue: settings.string(forKey: "menuSource") ?? "") ?? .codex
+        let initial = services.contains(source) ? source : (services.contains(.codex) ? Service.codex : .antigravity)
+        enabled = services
+        selected = initial
+        menuSource = initial
+        antigravityGroup = settings.string(forKey: "antigravityGroup") ?? ""
+        resetNews = ResetNewsFeed(automaticRefresh: automaticRefresh && services.contains(.codex))
         menuBarDisplay = MenuBarDisplay.load(from: settings)
         depletionDirection = settings.string(forKey: "depletionDirection").flatMap(DepletionDirection.init(rawValue:)) ?? .counterclockwise
         progressStyle = settings.string(forKey: "progressStyle").flatMap(ProgressStyle.init(rawValue:)) ?? .calendarDays
@@ -45,31 +131,113 @@ final class Store: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.now = Date()
-            let expired = self.snapshot?.hasExpiredWindow(at: self.now) ?? false
-            if self.now.timeIntervalSince(self.lastAttempt) >= (expired ? 30 : 120) { self.refresh() }
+            for service in self.enabled {
+                let state = self.states[service] ?? ServiceState()
+                let expired = state.snapshot?.hasExpiredWindow(at: self.now) ?? false
+                if self.now.timeIntervalSince(state.lastAttempt) >= (expired ? 30 : 120) { self.refresh(service) }
+            }
             self.onChange?()
         }
     }
-    func refresh() {
-        guard !loading else { return }
-        loading = true; lastAttempt = Date(); onChange?()
-        DispatchQueue.global(qos: .utility).async {
-            let result = Result { try CLIReader.inspect() }
-            DispatchQueue.main.async {
-                self.loading = false
-                switch result {
-                case .success(let inspection):
-                    self.snapshot = inspection.snapshot; self.cliVersion = inspection.cliVersion; self.planType = inspection.planType
-                    self.updatedAt = Date(); self.error = nil; self.setupIssue = nil
-                case .failure(let error):
-                    self.error = error.localizedDescription
-                    self.setupIssue = (error as? QuotaError)?.issue
-                    if self.setupIssue != nil {
-                        self.showSetup = true
-                        self.snapshot = nil; self.updatedAt = nil; self.planType = nil
-                    }
+    deinit { timer?.invalidate() }
+
+    func select(_ service: Service) {
+        guard selected != service else { return }
+        if firstLaunch {
+            setServices([service])
+        } else {
+            guard enabled.contains(service) else { return }
+            selected = service
+        }
+        if automaticRefresh { refresh(service, minimumInterval: 15) }
+    }
+    func setEnabled(_ service: Service, _ value: Bool) {
+        guard !firstLaunch, enabled.contains(service) != value else { return }
+        if value {
+            setServices(enabled.union([service]))
+            select(service)
+        } else if enabled.count > 1 {
+            setServices(enabled.subtracting([service]))
+        }
+    }
+    private func setServices(_ services: Set<Service>) {
+        let changeFeed = enabled.contains(.codex) != services.contains(.codex)
+        enabled = services
+        states = states.filter { services.contains($0.key) }
+        if !services.contains(menuSource) { menuSource = services.contains(.codex) ? .codex : .antigravity }
+        if !services.contains(selected) { selected = menuSource }
+        if changeFeed { resetNews = ResetNewsFeed(automaticRefresh: automaticRefresh && services.contains(.codex)) }
+        if !firstLaunch { settings.set(services.map(\.rawValue), forKey: "services") }
+        onChange?()
+    }
+
+    func refreshAll(minimumInterval: TimeInterval = 0) {
+        for service in enabled { refresh(service, minimumInterval: minimumInterval) }
+    }
+    func refresh() { refresh(selected) }
+    private func refresh(_ service: Service, minimumInterval: TimeInterval = 0) {
+        var state = states[service] ?? ServiceState()
+        guard !state.loading, Date().timeIntervalSince(state.lastAttempt) >= minimumInterval else { return }
+        let request = UUID()
+        state.request = request
+        state.lastAttempt = Date()
+        states[service] = state
+        onChange?()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try service.inspect() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.states[service]?.request == request else { return }
+                self.receive(result, for: service)
+            }
+        }
+    }
+    func receive(_ result: Result<Inspection, Error>, for service: Service) {
+        guard enabled.contains(service) else { return }
+        var state = states[service] ?? ServiceState()
+        state.request = nil
+        switch result {
+        case .success(let inspection):
+            if service == .antigravity {
+                let previous = state.snapshot?.buckets.map { $0.0 }
+                if previous != inspection.snapshot.buckets.map({ $0.0 }) || state.inspection?.cliVersion != inspection.cliVersion {
+                    state.clearTier()
                 }
-                self.onChange?()
+            }
+            state.inspection = inspection
+            state.updatedAt = Date()
+            state.error = nil
+        case .failure(let error):
+            state.error = error.localizedDescription
+            if (error as? QuotaError)?.issue != nil {
+                state.showSetup = true
+                state.clearTier()
+                state.inspection = nil
+                state.updatedAt = nil
+            }
+        }
+        states[service] = state
+        if service == .antigravity, let id = state.snapshot?.rateLimitsByLimitId?[antigravityGroup]?.groupID {
+            antigravityGroup = id
+        }
+        onChange?()
+        if automaticRefresh && service == .antigravity && state.error == nil { refreshTierIfNeeded() }
+    }
+
+    private func refreshTierIfNeeded() {
+        guard var state = states[.antigravity], state.inspection != nil,
+              state.tierRequest == nil, Date() >= state.nextTierCheck,
+              let path = CLIReader.locate(.antigravity) else { return }
+        let id = UUID()
+        state.tierRequest = id
+        states[.antigravity] = state
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let tier = AntigravityPlan.read(path: path)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, var current = self.states[.antigravity], current.tierRequest == id else { return }
+                current.tierRequest = nil
+                current.tier = tier
+                current.nextTierCheck = Date().addingTimeInterval(tier == nil ? 600 : 1800)
+                self.states[.antigravity] = current
             }
         }
     }
@@ -77,6 +245,8 @@ final class Store: ObservableObject {
     func finishSetup() {
         guard snapshot != nil else { return }
         settings.set(true, forKey: "hasCompletedSetup")
+        settings.set(enabled.map(\.rawValue), forKey: "services")
+        firstLaunch = false
         showSetup = false
     }
     func copyCommand(_ command: String) {
@@ -84,11 +254,12 @@ final class Store: ObservableObject {
         NSPasteboard.general.setString(command, forType: .string)
     }
     func openLogin() {
-        guard let path = CLIReader.locate() else { setupIssue = .missingCLI; return }
+        if selected == .antigravity { states[.antigravity]?.clearTier() }
+        guard let path = CLIReader.locate(selected) else { error = "请先安装或选择 CLI。"; return }
         do {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(AppVersion.bundleIdentifier, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let file = directory.appendingPathComponent("Codex-login.command")
+            let file = directory.appendingPathComponent("\(selected.title)-login.command")
             let searchPath = CLIReader.environment(for: path)["PATH"] ?? "/usr/bin:/bin"
             let script = "#!/bin/zsh\nexport PATH=\(CLIReader.shellQuote(searchPath))\n\(CLIReader.shellQuote(path)) login\nprint '\n完成后返回近星点，点击重新检测。'\n"
             try script.write(to: file, atomically: true, encoding: .utf8)
@@ -102,11 +273,14 @@ final class Store: ObservableObject {
     func chooseCLI() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.message = "选择 Codex CLI 可执行文件"
+        panel.message = "选择 \(selected.title) CLI 可执行文件"
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
             guard FileManager.default.isExecutableFile(atPath: url.path) else { error = "所选文件不可执行。"; return }
-            UserDefaults.standard.set(url.path, forKey: "cliPath"); refresh()
+            let service = selected
+            settings.set(url.path, forKey: service.pathKey)
+            states[service] = ServiceState(showSetup: showSetup)
+            refresh()
         }
     }
 }

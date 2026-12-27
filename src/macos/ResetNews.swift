@@ -16,7 +16,7 @@ struct ResetAnnouncement: Decodable {
     let scheduled_for: String?
     let text: String
     let source: ResetNewsSource
-    var target: Date? { scheduled_for.flatMap(newsDate) }
+    var target: Date? { scheduled_for.flatMap(parseISODate) }
 }
 struct ResetWatch: Decodable {
     let observed_at: String
@@ -33,13 +33,6 @@ struct ResetNewsResponse: Decodable {
     struct Meta: Decodable { let generated_at: String }
     let data: Payload
     let meta: Meta
-}
-func newsDate(_ value: String) -> Date? {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = formatter.date(from: value) { return date }
-    formatter.formatOptions = [.withInternetDateTime]
-    return formatter.date(from: value)
 }
 struct ResetNewsNotice {
     let title: String
@@ -80,7 +73,7 @@ final class ResetNewsFeed: ObservableObject {
     deinit { timer?.invalidate(); session.invalidateAndCancel() }
     func accept(_ data: Data, now: Date = Date()) throws {
         let decoded = try JSONDecoder().decode(ResetNewsResponse.self, from: data)
-        guard newsDate(decoded.meta.generated_at) != nil else { throw URLError(.cannotParseResponse) }
+        guard parseISODate(decoded.meta.generated_at) != nil else { throw URLError(.cannotParseResponse) }
         if let previous = response?.data.scheduled_reset, let latest = decoded.data.latest_reset,
            previous.id == latest.id, decoded.data.scheduled_reset?.id != previous.id {
             completed = latest
@@ -93,13 +86,13 @@ final class ResetNewsFeed: ObservableObject {
         guard let response else { return nil }
         let stale = failed || now.timeIntervalSince(checkedAt ?? .distantPast) > 1800
         if let announcement = response.data.scheduled_reset {
-            return ResetNewsNotice(title: announcement.reset_type == "banked" ? "重置机会发放预告" : "重置预告", text: announcement.text, source: announcement.source, published: newsDate(announcement.announced_at), target: announcement.target, banked: announcement.reset_type != "regular", completed: false, stale: stale)
+            return ResetNewsNotice(title: announcement.reset_type == "banked" ? "重置机会发放预告" : "重置预告", text: announcement.text, source: announcement.source, published: parseISODate(announcement.announced_at), target: announcement.target, banked: announcement.reset_type != "regular", completed: false, stale: stale)
         }
-        if let watch = response.data.active_watch, let expiry = newsDate(watch.expires_at), expiry > now {
-            return ResetNewsNotice(title: "重置动向 · 尚未确认", text: watch.text, source: watch.source, published: newsDate(watch.observed_at), target: nil, banked: false, completed: false, stale: stale)
+        if let watch = response.data.active_watch, let expiry = parseISODate(watch.expires_at), expiry > now {
+            return ResetNewsNotice(title: "重置动向 · 尚未确认", text: watch.text, source: watch.source, published: parseISODate(watch.observed_at), target: nil, banked: false, completed: false, stale: stale)
         }
-        if let completed, let checkedAt, now.timeIntervalSince(newsDate(completed.announced_at) ?? checkedAt) < 86400 {
-            return ResetNewsNotice(title: "公开消息称已完成", text: "个人额度是否恢复，请以当前账户数据为准。", source: completed.source, published: newsDate(completed.announced_at), target: nil, banked: completed.reset_type == "banked", completed: true, stale: stale)
+        if let completed, let checkedAt, now.timeIntervalSince(parseISODate(completed.announced_at) ?? checkedAt) < 86400 {
+            return ResetNewsNotice(title: "公开消息称已完成", text: "个人额度是否恢复，请以当前账户数据为准。", source: completed.source, published: parseISODate(completed.announced_at), target: nil, banked: completed.reset_type == "banked", completed: true, stale: stale)
         }
         return nil
     }
@@ -145,11 +138,11 @@ struct ResetNewsView: View {
             }.font(.caption.weight(.medium))
             if let target = notice.target, !notice.completed {
                 Text(target > now ? "\(notice.timeLabel)：\(shortDate(target)) · 距今 \(countdown(target, now))" : "公告时间已过，等待确认")
-                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(Color.panelText).fixedSize(horizontal: false, vertical: true)
                 Text("具体时间和适用范围以原文为准。")
                     .font(.caption2).foregroundStyle(.secondary)
-            } else if notice.title == "重置预告" { Text("时间待定").font(.caption) }
-            Text(notice.text).font(.caption).lineLimit(expanded ? nil : 3)
+            } else if notice.title == "重置预告" { Text("时间待定").font(.caption).foregroundStyle(Color.panelText) }
+            Text(notice.text).font(.caption).foregroundStyle(Color.panelText).lineLimit(expanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             HStack {
                 Button(expanded ? "收起原文" : "展开原文") { expanded.toggle() }.buttonStyle(.plain)

@@ -2,6 +2,14 @@ import AppKit
 import SwiftUI
 import Darwin
 
+let diagnosticService: Service = CommandLine.arguments.contains("--antigravity") ? .antigravity : .codex
+
+func diagnosticInspection(_ service: Service) throws -> Inspection {
+    let result = try service.inspect()
+    guard service == .antigravity, let path = CLIReader.locate(.antigravity) else { return result }
+    return Inspection(snapshot: result.snapshot, cliVersion: result.cliVersion, planType: AntigravityPlan.read(path: path))
+}
+
 if let index = CommandLine.arguments.firstIndex(of: "--render-icon-levels"), CommandLine.arguments.count > index + 1 {
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 220, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
@@ -32,7 +40,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--render-icon-levels"), Com
 } else if let index = CommandLine.arguments.firstIndex(of: "--render-info"), CommandLine.arguments.count > index + 1 {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    let host = NSHostingView(rootView: UsageInfoView {}.environment(\.colorScheme, .light).background(Color(nsColor: .windowBackgroundColor)))
+    let host = NSHostingView(rootView: UsageInfoView(service: diagnosticService) {}.environment(\.colorScheme, .light).background(Color(nsColor: .windowBackgroundColor)))
     host.appearance = NSAppearance(named: .aqua)
     let size = host.fittingSize
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -59,15 +67,16 @@ if let index = CommandLine.arguments.firstIndex(of: "--render-icon-levels"), Com
     let previewSuite = "org.sourcepowered.perihel.preview." + UUID().uuidString
     let previewSettings = UserDefaults(suiteName: previewSuite)!
     defer { previewSettings.removePersistentDomain(forName: previewSuite) }
+    previewSettings.set(true, forKey: "hasCompletedSetup")
+    previewSettings.set(diagnosticService.rawValue, forKey: "menuSource")
+    previewSettings.set(CommandLine.arguments.contains("--dual") ? Service.allCases.map(\.rawValue) : [diagnosticService.rawValue], forKey: "services")
     let store = Store(automaticRefresh: false, settings: previewSettings)
     store.showSetup = CommandLine.arguments.contains("--setup")
     if let index = CommandLine.arguments.firstIndex(of: "--theme"), CommandLine.arguments.count > index + 1, let theme = AppTheme(rawValue: CommandLine.arguments[index + 1]) { store.theme = theme }
     if let index = CommandLine.arguments.firstIndex(of: "--progress-style"), CommandLine.arguments.count > index + 1, let style = ProgressStyle(rawValue: CommandLine.arguments[index + 1]) { store.progressStyle = style }
-    do {
-        let inspection = try CLIReader.inspect()
-        store.snapshot = inspection.snapshot; store.cliVersion = inspection.cliVersion; store.planType = inspection.planType; store.updatedAt = Date()
+    for service in store.enabled {
+        store.receive(Result { try diagnosticInspection(service) }, for: service)
     }
-    catch { store.error = error.localizedDescription }
     if let fixtureIndex = CommandLine.arguments.firstIndex(of: "--news-fixture"), CommandLine.arguments.count > fixtureIndex + 1 {
         try store.resetNews.accept(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[fixtureIndex + 1])))
     }
@@ -92,9 +101,18 @@ if let index = CommandLine.arguments.firstIndex(of: "--render-icon-levels"), Com
     window.orderOut(nil)
 } else if CommandLine.arguments.contains("--probe") {
     do {
-        let inspection = try CLIReader.inspect()
+        let inspection = try diagnosticInspection(diagnosticService)
         let snapshot = inspection.snapshot
-        print("额度读取成功；套餐：\(planName(snapshot.buckets.first?.1.planType ?? inspection.planType))；窗口桶：\(snapshot.buckets.count)；剩余：\(percent(snapshot.mainWindow?.remaining))；重置机会：\(snapshot.rateLimitResetCredits?.availableCount.map(String.init) ?? "未知")")
+        if diagnosticService == .antigravity {
+            for (_, group) in snapshot.buckets {
+                for (_, window) in group.orderedWindows {
+                    let title = windowTitle(group.limitName ?? "Antigravity", window, plan: inspection.planType, service: .antigravity)
+                    print("\(title) · 剩余 \(window.remainingText) · 重置 \(dateText(window.end))")
+                }
+            }
+        } else {
+            print("额度读取成功；套餐：\(planName(snapshot.buckets.first?.1.planType ?? inspection.planType))；窗口桶：\(snapshot.buckets.count)；剩余：\(percent(snapshot.mainWindow?.remaining))；重置机会：\(snapshot.rateLimitResetCredits?.availableCount.map(String.init) ?? "未知")")
+        }
     } catch { fputs("\(error.localizedDescription)\n", stderr); exit(1) }
 } else {
     let app = NSApplication.shared

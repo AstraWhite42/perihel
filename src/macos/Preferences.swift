@@ -19,7 +19,8 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
     func text(window: Window?, now: Date) -> String? {
         switch self {
         case .iconOnly: return ""
-        case .remaining: return window?.remaining.map { "\(Int($0.rounded()))%" }
+        case .remaining:
+            return window?.remaining.map { "\(Int($0.rounded()))%" } ?? window?.remainingCount.map { "\($0) 次" }
         case .budget:
             guard let window, let actual = window.usedPercent, let theory = window.theoretical(now) else { return nil }
             let difference = actual - theory
