@@ -57,6 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let panel = NSPopover()
         panel.behavior = .transient
         panel.delegate = self
+        if #available(macOS 14.0, *) {
+            // Keep the same safe area in both themes so only the background extends into the arrow.
+            panel.hasFullSizeContent = true
+        }
         let controller = NSHostingController(rootView: PanelView(store: store))
         controller.sizingOptions = [.preferredContentSize]
         panel.contentViewController = controller

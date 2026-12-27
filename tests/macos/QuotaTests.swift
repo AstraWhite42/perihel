@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 struct QuotaTests {
@@ -69,6 +69,14 @@ struct QuotaTests {
         fresh.finishSetup()
         let restored = Store(automaticRefresh: false, settings: settings)
         precondition(restored.menuSource == .antigravity && restored.selected == .antigravity && !restored.showSetup)
+        if #available(macOS 14.0, *) {
+            _ = NSApplication.shared
+            let delegate = AppDelegate(store: restored)
+            for theme in AppTheme.allCases {
+                restored.theme = theme
+                precondition(delegate.makePopover().hasFullSizeContent, "The background must reach the popover arrow in both themes")
+            }
+        }
 
         settings.removePersistentDomain(forName: suite)
         settings.set(true, forKey: "hasCompletedSetup")
