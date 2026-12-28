@@ -1,0 +1,29 @@
+近星点（perihel）第三方声明
+
+近星点是独立的桌面应用，与 OpenAI、Google 和 Codex Resets 没有官方隶属关系。
+
+本机工具与外部数据
+------------------
+
+Codex CLI 和 Antigravity CLI 由用户自行安装和登录，未包含在近星点安装包内。
+近星点通过本机 CLI 查询订阅额度。Antigravity 的额度等级取自 CLI 状态行。
+https://github.com/openai/codex
+https://antigravity.google/docs/cli/commands/usage/
+https://antigravity.google/docs/cli/statusline/
+
+Codex 公开重置消息来自独立站点 Codex Resets。个人额度以本机 CLI 查询结果为准。
+https://codex-resets.com/
+
+Windows 运行时
+--------------
+
+Windows 自包含安装包包含 .NET 桌面运行时和 Windows App SDK 组件。
+项目依赖见 src/windows/Perihel.csproj。相关许可与第三方声明可在以下位置查阅。
+
+.NET
+https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
+https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT
+
+Windows App SDK / WinUI 3
+https://www.nuget.org/packages/Microsoft.WindowsAppSDK
+https://github.com/microsoft/WindowsAppSDK

@@ -1,22 +1,30 @@
+<p align="center">
+  <img src="docs/perihel.png" width="132" height="132" alt="近星点">
+</p>
+
 # 近星点（perihel）
 
 近星点在 Mac 菜单栏显示 Codex 和 Antigravity 的剩余额度，在 Windows 托盘显示 Codex 额度。点击图标，可以查看距离下次重置还有多久，以及当前用量比匀速预算快了还是慢了。
 
+**[下载最新版](https://github.com/AstraWhite42/perihel/releases/latest)** · [更新日志](CHANGELOG.md) · [macOS 使用说明](docs/使用说明.md) · [反馈问题](CONTRIBUTING.md#反馈问题)
+
 ## 安装与首次使用
+
+| 系统 | 下载文件名后缀 | 支持的服务 |
+| --- | --- | --- |
+| macOS 13 及以上，Apple 芯片或 Intel | `macOS-Universal.zip` | Codex、Antigravity |
+| Windows 10 2004 及以上，x64（预览版） | `Windows-x64.zip` | Codex |
+
+从[发布页](https://github.com/AstraWhite42/perihel/releases)下载 ZIP。每个安装包都有同名的 `.sha256` 校验文件，校验方法见[安全说明](SECURITY.md#校验安装包)。
 
 ### macOS
 
-macOS 通用版支持搭载 Apple 芯片或 Intel 处理器的 Mac，系统要求 macOS 13 或更高版本。
-
-1. 从[发布页](https://github.com/AstraWhite42/perihel/releases)下载文件名以 `macOS-Universal.zip` 结尾的通用包。若该版本只有 `AppleSilicon.zip`，则仅支持搭载 Apple 芯片的 Mac。
-2. 解压，将「近星点.app」拖入「应用程序」，双击打开。
-3. 首次打开时选择 Codex 或 Antigravity，跟随引导连接账户。以后点击屏幕顶部菜单栏的近星点图标即可打开面板。
+1. 解压通用包，将「近星点.app」拖入「应用程序」，双击打开。旧版的 `AppleSilicon.zip` 仅支持搭载 Apple 芯片的 Mac。
+2. 首次打开时选择 Codex 或 Antigravity，跟随引导连接账户。以后点击屏幕顶部菜单栏的近星点图标即可打开面板。
 
 ### Windows 预览版
 
-适用于 Windows 10 2004 或更高版本的 x64 电脑。
-
-1. 从[发布页](https://github.com/AstraWhite42/perihel/releases)选择带有 Windows 附件的版本，下载文件名以 `Windows-x64.zip` 结尾的压缩包，完整解压到准备长期使用的位置。
+1. 将压缩包完整解压到准备长期使用的位置。
 2. 双击文件夹里的 `Perihel.exe`。请保留同目录下的文件，程序运行时会用到它们。
 3. 首次打开会显示连接引导。以后点击任务栏通知区域里的百分比或能量环即可打开面板；找不到时，展开「显示隐藏的图标」。
 
@@ -117,6 +125,10 @@ Windows 检查 x64 可执行文件、运行时、应用资源、许可证和版�
 2. 确认目标提交通过 CI 后，单独推送与 `version.json` 一致的 `v<version>-build<build>` 标签。只有此类标签推送会触发 [Release](.github/workflows/release.yml)。工作流校验版本，复用 CI 验收两端安装包，再将两个 ZIP 和各自的 `.sha256` 文件发布到同一个 GitHub Release。
 3. 发布任务重新下载四个附件，核对文件名、校验文件和两个 ZIP 的 SHA-256。若回下载检查失败，Release 可能已经公开，请先核对线上附件。
 
+## 反馈与贡献
+
+遇到问题或想参与开发，请先阅读[贡献指南](CONTRIBUTING.md)。公开截图和日志前请隐藏账户信息、登录凭据和私人路径。涉及凭据泄露或安全漏洞时，请按[安全说明](SECURITY.md#报告安全问题)联系维护者。
+
 ## 作者
 
 白星澈AstraWhite
@@ -125,4 +137,4 @@ Windows 检查 x64 可执行文件、运行时、应用资源、许可证和版�
 
 近星点采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE) 源码可用许可证。除 Anthropic 及第 2 条定义的其他排除方外，个人和组织可以使用、修改、分发和商用本项目。再分发时须保留版权和许可声明，衍生作品也须遵守第 2 条。
 
-第三方组件遵循各自的许可证。
+近星点是独立项目。外部服务和随包分发的运行时见[第三方声明](THIRD_PARTY_NOTICES.txt)。
