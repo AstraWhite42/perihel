@@ -16,7 +16,11 @@ enum AppVersion {
     static let bundleIdentifier = "$BUNDLE_ID"
 }
 SWIFT
-swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 src/macos/*.swift .build/AppVersion.swift -o .build/perihel
+for ARCH in arm64 x86_64; do
+    swiftc -swift-version 5 -O -target "$ARCH-apple-macosx13.0" \
+        src/macos/*.swift .build/AppVersion.swift -o ".build/perihel-$ARCH"
+done
+lipo -create .build/perihel-arm64 .build/perihel-x86_64 -output .build/perihel
 ICONSET="$PWD/.build/AppIcon.iconset"
 mkdir -p "$ICONSET"
 swift src/macos/tools/generate-icon.swift .build/AppIcon.png

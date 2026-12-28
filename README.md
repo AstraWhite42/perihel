@@ -6,9 +6,9 @@
 
 ### macOS
 
-适用于配备 Apple Silicon（M 系列芯片）的 Mac，系统要求 macOS 13 或更高版本。
+macOS 通用版支持搭载 Apple 芯片或 Intel 处理器的 Mac，系统要求 macOS 13 或更高版本。
 
-1. 从[发布页](https://github.com/AstraWhite42/perihel/releases)下载文件名以 `AppleSilicon.zip` 结尾的压缩包。
+1. 从[发布页](https://github.com/AstraWhite42/perihel/releases)下载文件名以 `macOS-Universal.zip` 结尾的通用包。若该版本只有 `AppleSilicon.zip`，则仅支持搭载 Apple 芯片的 Mac。
 2. 解压，将「近星点.app」拖入「应用程序」，双击打开。
 3. 首次打开时选择 Codex 或 Antigravity，跟随引导连接账户。以后点击屏幕顶部菜单栏的近星点图标即可打开面板。
 
@@ -75,7 +75,7 @@ open "dist/近星点.app"
 ./scripts/package.sh
 ```
 
-构建固定使用 `arm64-apple-macosx13.0`，不生成 Intel 版本。打包脚本生成 `dist/perihel-版本-build构建号-AppleSilicon.zip` 和 SHA-256 校验文件。ZIP 仅包含应用和使用说明。当前为手动更新：退出应用后替换旧版。
+构建脚本分别编译 `arm64` 和 `x86_64`，用 `lipo` 合并后对应用签名。打包脚本生成 `dist/perihel-版本-build构建号-macOS-Universal.zip` 和 SHA-256 校验文件。ZIP 仅包含应用和使用说明。手动更新时，先退出应用再替换旧版。
 
 图标由 `src/macos/tools/generate-icon.swift` 绘制，构建脚本生成各尺寸 PNG 和 ICNS 并打包。开发预览支持：
 
@@ -88,7 +88,7 @@ open "dist/近星点.app"
 
 ### macOS 诊断
 
-`./scripts/test-macos.sh` 离线检查额度解析、预算计算、服务切换、设置迁移和错误隔离。
+`./scripts/test-macos.sh` 默认按当前架构离线检查额度解析、预算计算、服务切换、设置迁移和错误隔离。在安装了 Rosetta 的 Apple 芯片 Mac 上，还可以运行 `./scripts/test-macos.sh x86_64` 验证 Intel 版本。
 
 `--probe` 读取本机账户并输出额度摘要，可用 `--cli-path /绝对路径/codex` 指定本次运行使用的 CLI。添加 `--antigravity` 可查询 Antigravity，使用 `--agy-path /绝对路径/agy` 临时指定路径。面板预览也支持 `--antigravity` 和 `--dual`（同时读取两项服务）。`--news-probe` 单独检查重置消息接口。渲染预览时可用 `--news-fixture /绝对路径/status.json` 载入本地消息样例。
 
@@ -105,9 +105,11 @@ dotnet publish src/windows -c Release -o dist/Windows-x64
 
 ### 自动检查与测试包
 
-推送到 `main`、提交 PR 或在 [CI](https://github.com/AstraWhite42/perihel/actions/workflows/ci.yml) 中手动运行工作流，都会并行构建 macOS 和 Windows。主分支推送和手动运行可在任务页的 Artifacts 下载测试包，保留 7 天。文件名使用提交哈希的前 8 位，例如 `perihel-1234abcd-AppleSilicon.zip` 和 `perihel-1234abcd-Windows-x64.zip`。包内版本取自 `version.json`。PR 只做检查。
+推送到 `main`、提交 PR 或在 [CI](https://github.com/AstraWhite42/perihel/actions/workflows/ci.yml) 中手动运行工作流，都会并行构建 macOS 和 Windows。主分支推送和手动运行可在任务页的 Artifacts 下载测试包，保留 7 天。文件名使用提交哈希的前 8 位，例如 `perihel-1234abcd-macOS-Universal.zip` 和 `perihel-1234abcd-Windows-x64.zip`。包内版本取自 `version.json`。PR 只做检查。
 
-macOS 运行离线测试，解压后检查架构、签名、版本、应用标识、许可证、使用说明和图标渲染。Windows 检查 x64 可执行文件、运行时、应用资源、许可证和版本文件。在 Windows 上可使用 PowerShell 7.3 或更高版本运行 `./scripts/package-windows.ps1` 生成自包含 ZIP 和 SHA-256 校验文件。
+macOS 默认使用 Intel 运行器 `macos-26-intel`。手动运行 CI 时，勾选「在 Apple Silicon 运行器上原生测试 macOS 通用包」可改用 `macos-26`。两种运行器都生成通用包，解压后检查双架构、签名、版本、应用标识、许可证和使用说明。离线测试和图标渲染使用运行器的原生架构。
+
+Windows 检查 x64 可执行文件、运行时、应用资源、许可证和版本文件。在 Windows 上可使用 PowerShell 7.3 或更高版本运行 `./scripts/package-windows.ps1` 生成自包含 ZIP 和 SHA-256 校验文件。
 
 ### 发布两个平台的安装包
 

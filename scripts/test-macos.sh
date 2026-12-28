@@ -15,5 +15,11 @@ enum AppVersion {
     static let bundleIdentifier = "$(plutil -extract bundleIdentifier raw version.json)"
 }
 SWIFT
-swiftc -swift-version 5 -target arm64-apple-macosx13.0 "${SOURCES[@]}" "$TMP/AppVersion.swift" tests/macos/QuotaTests.swift -o "$TMP/check"
-"$TMP/check"
+ARCH=${1:-$(uname -m)}
+case "$ARCH" in
+    arm64|x86_64) ;;
+    *) echo "Usage: $0 [arm64|x86_64]" >&2; exit 1 ;;
+esac
+printf 'Running macOS tests on %s\n' "$ARCH"
+swiftc -swift-version 5 -target "$ARCH-apple-macosx13.0" "${SOURCES[@]}" "$TMP/AppVersion.swift" tests/macos/QuotaTests.swift -o "$TMP/check"
+arch "-$ARCH" "$TMP/check"

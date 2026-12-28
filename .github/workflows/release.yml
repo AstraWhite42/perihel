@@ -79,7 +79,7 @@ jobs:
           tag=$GITHUB_REF_NAME
           cd packages
           assets=()
-          for platform in AppleSilicon Windows-x64; do
+          for platform in macOS-Universal Windows-x64; do
             file="perihel-${tag#v}-$platform.zip"
             test -s "$file"
             sha256sum "$file" | cmp - "$file.sha256"
