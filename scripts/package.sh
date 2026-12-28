@@ -6,9 +6,26 @@ VERSION=$(plutil -extract version raw version.json)
 BUILD=$(plutil -extract build raw version.json)
 STAGING=$(mktemp -d "$PWD/.build/share.XXXXXX")
 trap 'rm -rf "$STAGING"' EXIT
-ditto --norsrc --noextattr "dist/近星点.app" "$STAGING/近星点.app"
-cp docs/使用说明.md "$STAGING/使用说明.md"
-ARCHIVE="$PWD/dist/perihel-${VERSION}-build${BUILD}-AppleSilicon.zip"
-ditto -c -k --norsrc --noextattr "$STAGING" "$ARCHIVE"
-(cd dist && shasum -a 256 "$(basename "$ARCHIVE")" > "$(basename "$ARCHIVE").sha256")
-printf 'Package: %s\n' "$ARCHIVE"
+mkdir "$STAGING/package"
+ditto --norsrc --noextattr "dist/近星点.app" "$STAGING/package/近星点.app"
+cp docs/使用说明.md "$STAGING/package/使用说明.md"
+NAME="perihel-${VERSION}-build${BUILD}-AppleSilicon.zip"
+ditto -c -k --norsrc --noextattr "$STAGING/package" "$STAGING/$NAME"
+
+ditto -x -k "$STAGING/$NAME" "$STAGING/check"
+APP="$STAGING/check/近星点.app"
+PLIST="$APP/Contents/Info.plist"
+BIN="$APP/Contents/MacOS/perihel"
+codesign --verify --deep --strict "$APP"
+test "$(plutil -extract CFBundleIdentifier raw "$PLIST")" = "$(plutil -extract bundleIdentifier raw version.json)"
+test "$(plutil -extract CFBundleShortVersionString raw "$PLIST")" = "$VERSION"
+test "$(plutil -extract CFBundleVersion raw "$PLIST")" = "$BUILD"
+test "$(lipo -archs "$BIN")" = arm64
+cmp LICENSE "$APP/Contents/Resources/LICENSE"
+cmp docs/使用说明.md "$STAGING/check/使用说明.md"
+"$BIN" --render-icon-levels "$STAGING/icons.png"
+test "$(sips -g format "$STAGING/icons.png" | awk '/format:/ {print $2}')" = png
+
+(cd "$STAGING" && shasum -a 256 "$NAME" > "$NAME.sha256" && shasum -a 256 -c "$NAME.sha256")
+mv "$STAGING/$NAME" "$STAGING/$NAME.sha256" dist/
+printf 'Package: %s\n' "$PWD/dist/$NAME"

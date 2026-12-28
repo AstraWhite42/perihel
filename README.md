@@ -103,11 +103,17 @@ dotnet publish src/windows -c Release -o dist/Windows-x64
 
 `dist/Windows-x64` 包含程序和运行时。分发时请打包整个目录。调试时可用 `--cli-path "完整路径"` 临时指定 CLI，或用 `--news-fixture "完整路径"` 载入公开消息样例。
 
+### 自动检查与测试包
+
+推送到 `main`、提交 PR 或在 [CI](https://github.com/AstraWhite42/perihel/actions/workflows/ci.yml) 中手动运行工作流，都会并行构建 macOS 和 Windows。主分支推送和手动运行可在任务页的 Artifacts 下载测试包，保留 7 天。文件名使用提交哈希的前 8 位，例如 `perihel-1234abcd-AppleSilicon.zip` 和 `perihel-1234abcd-Windows-x64.zip`。包内版本取自 `version.json`。PR 只做检查。
+
+macOS 运行离线测试，解压后检查架构、签名、版本、应用标识、许可证、使用说明和图标渲染。Windows 检查 x64 可执行文件、运行时、应用资源、许可证和版本文件。在 Windows 上可使用 PowerShell 7.3 或更高版本运行 `./scripts/package-windows.ps1` 生成自包含 ZIP 和 SHA-256 校验文件。
+
 ### 发布两个平台的安装包
 
-在 Windows 上用 PowerShell 7.3 或更高版本运行 `./scripts/package-windows.ps1`，可在 `dist/` 生成自包含的 Windows x64 ZIP 和 SHA-256 校验文件。
-
-发布时，推送与 `version.json` 一致的 `v<version>-build<build>` 标签。GitHub Actions 会并行打包 macOS 和 Windows，校验两个 ZIP 后，将它们及各自的 `.sha256` 文件上传到同一个 GitHub Release。
+1. 更新 `version.json`。需要手写说明时，在根目录 `CHANGELOG.md` 添加以完整标签为标题的章节，例如 `## v1.5-build30`，正文可用三级标题区分平台。章节重复或为空会阻止发布。没有对应章节时，根据上一个已发布的祖先标签之后的提交自动生成中文说明，按改动路径区分平台并附完整差异链接。
+2. 确认目标提交通过 CI 后，单独推送与 `version.json` 一致的 `v<version>-build<build>` 标签。只有此类标签推送会触发 [Release](.github/workflows/release.yml)。工作流校验版本，复用 CI 验收两端安装包，再将两个 ZIP 和各自的 `.sha256` 文件发布到同一个 GitHub Release。
+3. 发布任务重新下载四个附件，核对文件名、校验文件和两个 ZIP 的 SHA-256。若回下载检查失败，Release 可能已经公开，请先核对线上附件。
 
 ## 作者
 
