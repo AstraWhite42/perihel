@@ -28,6 +28,7 @@ done
 iconutil -c icns "$ICONSET" -o .build/AppIcon.icns
 APP="$PWD/dist/近星点.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 cp .build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp .build/perihel "$APP/Contents/MacOS/perihel"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
