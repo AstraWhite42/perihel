@@ -1,5 +1,15 @@
 # 更新日志
 
+## v1.5.1-build31
+
+### 近星点现已支持 Intel Mac
+
+搭载 Intel 处理器或 Apple 芯片的 Mac 都可以下载同一个通用包 `perihel-1.5.1-build31-macOS-Universal.zip`。系统会自动选择对应架构，最低系统要求仍为 macOS 13。
+
+- **Intel Mac 用户**解压后，将「近星点.app」拖入「应用程序」即可安装。
+- **Apple 芯片 Mac 用户**若已安装 1.5，无需为此次兼容性更新单独升级。
+- **Windows x64 预览版**功能保持不变，目前仅支持 Codex。
+
 ## v1.5-build30
 
 ### macOS 新增 Antigravity 支持

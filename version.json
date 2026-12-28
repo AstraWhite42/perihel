@@ -1,5 +1,5 @@
 {
-  "version": "1.5",
-  "build": 30,
+  "version": "1.5.1",
+  "build": 31,
   "bundleIdentifier": "org.sourcepowered.perihel"
 }
