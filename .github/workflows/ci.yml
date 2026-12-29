@@ -49,6 +49,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Run offline Windows tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: dotnet run --project tests/windows -c Release
+
       - name: Package self-contained Windows app
         if: runner.os == 'Windows'
         shell: pwsh

@@ -4,4 +4,6 @@ dist/
 
 src/windows/bin/
 src/windows/obj/
+tests/windows/bin/
+tests/windows/obj/
 .idea/
