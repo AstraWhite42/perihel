@@ -207,8 +207,11 @@ struct PanelView: View {
                     Button("选择 \(store.selected.title) CLI…") { store.chooseCLI() }.disabled(store.loading)
                     Divider()
                     Button("退出 近星点") { NSApp.terminate(nil) }
-                } label: { toolbarIcon("gearshape") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize().help("设置")
+                } label: { Color.clear.frame(width: 24, height: 24) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                    .frame(width: 24, height: 24)
+                    .overlay { toolbarIcon("gearshape").allowsHitTesting(false) }
+                    .accessibilityLabel("设置").help("设置")
             }
             if store.firstLaunch || store.enabled.count > 1 {
                 ServicePicker(store: store)
@@ -251,7 +254,8 @@ struct PanelView: View {
     }
     private func toolbarIcon(_ name: String) -> some View {
         Image(systemName: name)
-            .font(.system(size: 13))
+            .font(.system(size: 13, weight: .regular))
+            .symbolRenderingMode(.monochrome)
             .foregroundStyle(Color.primary.opacity(0.65))
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
