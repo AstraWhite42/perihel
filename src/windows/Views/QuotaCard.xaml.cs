@@ -19,37 +19,39 @@ public sealed partial class QuotaCard : UserControl
     private readonly TextBlock[][] cells = new TextBlock[5][];
     private Grid? forecastRow;
     private readonly List<(DateTimeOffset Time, int Count, TextBlock Mark)> expiryMarks = new();
-    internal QuotaCard((string, int) key, string accountLabel, QuotaWindow window, DateTimeOffset?[] expiries, ProgressStyle style)
+    internal QuotaCard((string, int) key, QuotaWindow window, DateTimeOffset?[] expiries, ProgressStyle style)
     {
         progressStyle = style;
         Key = key; Model = window;
         InitializeComponent();
         BuildTable();
-        SetWindow(accountLabel, window, expiries);
+        SetWindow(window, expiries);
         Tick(DateTimeOffset.Now, null);
     }
-    internal void UpdateWindow(string accountLabel, QuotaWindow window, DateTimeOffset?[] expiries)
+    internal void UpdateWindow(QuotaWindow window, DateTimeOffset?[] expiries)
     {
-        if (Model == window && AccountLabel.Text == accountLabel && creditExpiries.SequenceEqual(expiries)) return;
-        SetWindow(accountLabel, window, expiries);
+        if (Model == window && creditExpiries.SequenceEqual(expiries)) return;
+        SetWindow(window, expiries);
         Tick(DateTimeOffset.Now, notice);
     }
-    private void SetWindow(string accountLabel, QuotaWindow window, DateTimeOffset?[] expiries)
+    private void SetWindow(QuotaWindow window, DateTimeOffset?[] expiries)
     {
         bool markersChanged = Model.Start != window.Start || Model.End != window.End || !creditExpiries.SequenceEqual(expiries);
         bool timelineChanged = Model != window;
         Model = window;
         creditExpiries = expiries;
-        Heading.Text = window.Duration;
-        AccountLabel.Text = accountLabel;
-        ToolTipService.SetToolTip(AccountLabel, accountLabel);
-        Zone.Text = TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var zone) ? zone : TimeZoneInfo.Local.Id;
-        Remaining.Text = window.Remaining is double r ? $"{r:F1}" : "暂无数据";
+        Heading.Text = (window.LimitLabel ?? window.Duration.Replace("窗口", "")) + "剩余";
+        Remaining.Text = window.Remaining is double r ? $"{r:F1}" :
+            window.RemainingCount is int count ? $"{count} 次" : "暂无数据";
         PercentSign.Visibility = Visible(window.Remaining.HasValue);
-        Remaining.FontSize = window.Remaining.HasValue ? 38 : 22;
-
-        StartTime.Text = "开始 " + Date(window.Start);
-        EndTime.Text = "重置 " + Date(window.End);
+        Remaining.FontSize = window.Remaining.HasValue ? 34 : 26;
+        var showBar = window.UsedPercent.HasValue && (window.UsedPercent != 0 || window.End != null);
+        Chart.Visibility = Visible(showBar);
+        Dates.Visibility = Visible(showBar || window.End != null);
+        StartTime.Text = window.Start != null ? "开始 " + Date(window.Start) :
+            window.UsedPercent is double used ? $"实际已用 {used:F1}%" : "";
+        EndTime.Text = window.End != null ? "重置 " + Date(window.End) : "重置时间确定后显示预算";
+        ToolTipService.SetToolTip(Dates, $"{TimeZoneInfo.Local.DisplayName}\n开始 {window.Start?.LocalDateTime:G} · 重置 {window.End?.LocalDateTime:G}");
         if (markersChanged || expiryMarks.Count == 0) BuildExpiryMarks(expiries);
         if (timelineChanged) DrawSegments();
     }
@@ -67,7 +69,7 @@ public sealed partial class QuotaCard : UserControl
             ExpiryMarks.Children.Add(mark);
             Canvas.SetLeft(mark, Timeline.ActualWidth * Model.Theory(group.Key)!.Value / 100 - mark.Width / 2);
         }
-        ExpiryLegend.Visibility = Visible(expiryMarks.Count > 0);
+
     }
     private void BuildTable()
     {
@@ -127,11 +129,12 @@ public sealed partial class QuotaCard : UserControl
         notice = Key.Bucket == "codex" && Model.WindowDurationMins == 10080 ? incoming : null;
         var target = notice?.Reference(Model, now);
         forecastPercent = target is { } time ? Model.Theory(time) : null;
-        Countdown.Text = Model.Countdown(now);
+        Countdown.Text = Model.End == null ? "暂无重置时间" :
+            Model.Countdown(now).Replace(" ", "") + (Model.End > now ? "后重置" : "");
         Budget.Text = Model.Budget(now);
         theory = Model.Theory(now);
-        bool expandable = Model.WindowDurationMins != 300 && Model.UsedPercent.HasValue && theory.HasValue;
-        Budget.Visibility = Visible(!expandable); BudgetToggle.Visibility = Visible(expandable);
+        bool expandable = Model.WindowDurationMins > 1440 && Model.UsedPercent.HasValue && theory.HasValue;
+        Budget.Visibility = Visible(!expandable && theory.HasValue && Model.UsedPercent.HasValue); BudgetToggle.Visibility = Visible(expandable);
         BudgetLabel.Text = Budget.Text;
         BudgetChevron.Glyph = Expanded ? "\uE70E" : "\uE70D";
         AutomationProperties.SetName(BudgetToggle, Budget.Text + (Expanded ? "，收起明细" : "，展开明细"));
@@ -232,7 +235,7 @@ public sealed partial class QuotaCard : UserControl
             var from = points[i]; var to = points[i+1];
             double left = width * ((from-start)/(end-start)), right = width * ((to-start)/(end-start));
             DrawSpan(left + (i == 0 ? 0 : 1), right - (i == points.Count-2 ? 0 : 1));
-            if (right-left < 20) continue;
+            if (right-left < (hourly ? 38 : sameMonth ? 20 : 30)) continue;
             string text = progressStyle == ProgressStyle.CalendarDays ? from.LocalDateTime.ToString(hourly ? "HH:mm" : sameMonth ? "d日" : "M/d") :
                 hourly ? $"第{i+1}小时" : (to-from).TotalHours < 24 ? $"{(to-from).TotalHours:0.##}小时" : $"第{i+1}天";
             var label = new TextBlock { Text = text, Style = (Style)Application.Current.Resources["Meta"], FontSize = 11, Width = right-left, TextAlignment = TextAlignment.Center };

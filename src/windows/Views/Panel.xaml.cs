@@ -1,5 +1,5 @@
 using System;
-using System.ComponentModel;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -10,17 +10,15 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
-using Windows.Storage.Pickers;
 using Forms = System.Windows.Forms;
 
 namespace Perihel;
 public sealed partial class Panel : Window
 {
     private Settings settings = Settings.Load();
-    private string? temporaryCli;
-    private readonly ResetFeed feed = new();
+    private string? temporaryCli, temporaryAgy;
+    private ResetFeed? feed;
     private readonly string? newsFixture;
     private readonly DispatcherTimer newsTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private bool resizeQueued;
@@ -28,14 +26,14 @@ public sealed partial class Panel : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Tray tray;
     private readonly string version;
-    private string? path, cliVersion, error;
-    private Inspection? inspection;
-    private bool showingHistory;
-    private WeeklyHistory? history;
-    private string? historyWarning;
-    private DateTimeOffset lastAttempt = DateTimeOffset.MinValue;
-    private DateTimeOffset? success;
-    private bool guide, loading, picking, closing;
+    private readonly Dictionary<Service, ServiceState> states = new();
+    private Service selected;
+    private ServiceState ActiveState => states[selected];
+    private bool First => !settings.HasCompletedSetup;
+    private bool Both => settings.CodexEnabled && settings.AgyEnabled;
+    private bool GuideVisible => First || manualSetup;
+    private bool manualSetup, showingHistory, picking, closing;
+    private string? actionError;
     private long hiddenAt;
     private readonly DispatcherTimer focusCheck = new() { Interval = TimeSpan.FromMilliseconds(120) };
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
@@ -58,6 +56,8 @@ public sealed partial class Panel : Window
         var args = Environment.GetCommandLineArgs();
         var index = Array.IndexOf(args, "--cli-path");
         if (index >= 0 && index + 1 < args.Length) temporaryCli = Path.GetFullPath(args[index + 1]);
+        var agyIndex = Array.IndexOf(args, "--agy-path");
+        if (agyIndex >= 0 && agyIndex + 1 < args.Length) temporaryAgy = Path.GetFullPath(args[agyIndex + 1]);
         var newsIndex = Array.IndexOf(args, "--news-fixture");
         if (newsIndex >= 0 && newsIndex + 1 < args.Length) newsFixture = Path.GetFullPath(args[newsIndex + 1]);
         InitializeComponent();
@@ -65,13 +65,35 @@ public sealed partial class Panel : Window
         version = metadata.RootElement.GetProperty("version").GetString()!;
         InfoVersion.Text = $"近星点 {version}（构建 {metadata.RootElement.GetProperty("build").GetInt32()}） · 白星澈AstraWhite";
         hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        guide = !settings.HasCompletedSetup;
+        if (First)
+        {
+            var agy = Cli.Locate(temporaryCli ?? settings.CliPath) == null && Antigravity.Locate(temporaryAgy ?? settings.AgyPath) != null;
+            settings = settings with { CodexEnabled = !agy, AgyEnabled = agy, MenuSource = agy ? Service.Antigravity : Service.Codex };
+        }
+        selected = settings.MenuSource;
+        foreach (var service in Enum.GetValues<Service>().Where(settings.Enabled))
+            states[service] = new(service, version, Changed);
         ConfigureMenu();
+        foreach (var (service, tab) in new[] { (Service.Codex, CodexTab), (Service.Antigravity, AgyTab) })
+        {
+            var menu = new MenuFlyout();
+            var pin = new MenuFlyoutItem { Text = $"在托盘显示 {service}" };
+            pin.Click += (_, _) => Pin(service, null);
+            menu.Items.Add(pin);
+            menu.Opening += (_, _) => pin.IsEnabled = !First && settings.MenuSource != service;
+            tab.ContextFlyout = menu;
+        }
         ApplyTheme();
         var presenter = (OverlappedPresenter)AppWindow.Presenter;
         presenter.SetBorderAndTitleBar(false, false);
         presenter.IsResizable = presenter.IsMaximizable = presenter.IsMinimizable = false;
-        AppWindow.IsShownInSwitchers = false;
+        try { AppWindow.IsShownInSwitchers = false; }
+        catch (NotImplementedException)
+        {
+            // Some desktops do not implement the AppWindow switcher API.
+            const int toolWindow = 0x80, appWindow = 0x40000;
+            SetWindowStyle(hwnd, -20, (GetWindowStyle(hwnd, -20) & ~appWindow) | toolWindow);
+        }
         // OverlappedPresenter can leave WS_DLGFRAME and WS_EX_WINDOWEDGE on Windows 10.
         // Recalculate the client area after removing both native frame layers.
         const int styleIndex = -16, extendedStyleIndex = -20;
@@ -81,7 +103,7 @@ public sealed partial class Panel : Window
         SetWindowStyle(hwnd, extendedStyleIndex, GetWindowStyle(hwnd, extendedStyleIndex) & ~extendedFrameEdges);
         const uint frameChangedWithoutMoveSizeActivationOrZOrder = 0x0037;
         SetWindowPos(hwnd, 0, 0, 0, 0, 0, frameChangedWithoutMoveSizeActivationOrZOrder);
-        tray = new Tray(() => DispatcherQueue.TryEnqueue(Toggle));
+        tray = new Tray(() => DispatcherQueue.TryEnqueue(Toggle), () => DispatcherQueue.TryEnqueue(OpenMenu));
         tray.ImageChanged += ShowEnergyPreview;
         Root.ActualThemeChanged += (_, _) => { tray.InvalidateAppearance(); Tick(); };
         Tick();
@@ -96,7 +118,7 @@ public sealed partial class Panel : Window
             SettingsMenu.Hide(); AppWindow.Hide(); hiddenAt = Environment.TickCount64; focusCheck.Stop();
         };
         AppWindow.Closing += (_, e) => { if (!closing) { e.Cancel = true; AppWindow.Hide(); } };
-        Closed += (_, _) => { lifetime.Cancel(); focusCheck.Stop(); newsTimer.Stop(); feed.Dispose(); timer.Stop(); SystemEvents.PowerModeChanged -= PowerChanged; tray.Dispose(); };
+        Closed += (_, _) => { lifetime.Cancel(); focusCheck.Stop(); newsTimer.Stop(); feed?.Dispose(); foreach (var state in states.Values) state.Cancel(); timer.Stop(); SystemEvents.PowerModeChanged -= PowerChanged; tray.Dispose(); };
         Body.SizeChanged += (_, _) => QueueLayout();
         Toolbar.SizeChanged += (_, _) => QueueLayout();
         Root.Loaded += (_, _) => { Root.XamlRoot.Changed += (_, _) => QueueLayout(); QueueLayout(); };
@@ -104,33 +126,57 @@ public sealed partial class Panel : Window
         SystemEvents.PowerModeChanged += PowerChanged;
         timer.Tick += (_, _) => {
             Tick();
-            var expired = inspection?.Snapshot.Cards(inspection.Plan).Any(c => c.Window.End <= DateTimeOffset.Now) == true;
-            if ((DateTimeOffset.Now - lastAttempt).TotalSeconds >= (expired ? 30 : 120)) _ = Refresh();
+            foreach (var state in states.Values)
+                Refresh(state.Service, state.Expired(DateTimeOffset.Now) ? 30 : 120);
         };
     }
     internal void Begin()
     {
-        timer.Start(); newsTimer.Start(); _ = RefreshNews();
-        if (guide) Open();
-        else { AppWindow.Hide(); _ = Refresh(); }
+        timer.Start();
+        SyncFeed();
+        if (First) Open();
+        else { AppWindow.Hide(); RefreshAll(); }
     }
     private void Toggle()
     {
         if (AppWindow.IsVisible) AppWindow.Hide();
         else if (hiddenAt == 0 || Environment.TickCount64 - hiddenAt > 250) Open();
     }
+    private void OpenMenu()
+    {
+        if (!AppWindow.IsVisible) Open();
+        DispatcherQueue.TryEnqueue(() => { if (AppWindow.IsVisible) SettingsMenu.ShowAt(Gear); });
+    }
     private void Open()
     {
-        var now = DateTimeOffset.Now;
-        var notice = feed.Notice(now);
-        foreach (var card in Cards.Children.OfType<QuotaCard>()) card.ResetExpansion(now, notice);
+        manualSetup = showingHistory = false;
+        actionError = null;
+        foreach (var card in WindowCards) card.ResetExpansion(DateTimeOffset.Now, NoticeForSelection());
         Scroller.ChangeView(null, 0, null, true);
-        RenderState(); LayoutPanel(); AppWindow.Show(); Activate(); SetForegroundWindow(hwnd); _ = Refresh();
+        RenderState(); LayoutPanel(); AppWindow.Show(); Activate(); SetForegroundWindow(hwnd);
+        RefreshAll(15);
+    }
+    private ResetNotice? NoticeForSelection() => selected == Service.Codex ? feed?.Notice(DateTimeOffset.Now) : null;
+    private void SyncFeed()
+    {
+        if (settings.CodexEnabled && feed == null)
+        {
+            feed = new();
+            newsTimer.Start();
+            _ = RefreshNews();
+        }
+        else if (!settings.CodexEnabled)
+        {
+            newsTimer.Stop();
+            feed?.Dispose();
+            feed = null;
+        }
     }
     private async Task RefreshNews()
     {
-        await feed.Refresh(newsFixture, lifetime.Token);
-        if (!closing && AppWindow.IsVisible) Tick();
+        if (feed is not { } current) return;
+        await current.Refresh(newsFixture, lifetime.Token);
+        if (!closing && AppWindow.IsVisible && feed == current) Tick();
     }
     private void QueueLayout()
     {
@@ -147,16 +193,17 @@ public sealed partial class Panel : Window
         var monitor = MonitorFromPoint(anchor, 2);
         var dpi = GetDpiForMonitor(monitor, 0, out uint monitorDpi, out _) == 0 ? monitorDpi : GetDpiForWindow(hwnd);
         var scale = dpi / 96.0;
-        int width = Math.Min(work.Width, (int)Math.Ceiling(400 * scale));
+        int width = Math.Min(work.Width, (int)Math.Ceiling(410 * scale));
         // AppWindow sizes include the native frame; XAML measures the client area in DIPs.
         int frameWidth = Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
         int frameHeight = Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
         double contentWidth = Math.Max(1, (width - frameWidth) / scale - Root.Padding.Left - Root.Padding.Right - Root.BorderThickness.Left - Root.BorderThickness.Right);
         var available = new Windows.Foundation.Size(contentWidth, double.PositiveInfinity);
         Toolbar.Measure(available);
+        Selector.Measure(available);
         Body.Measure(available);
-        double fixedHeight = Root.BorderThickness.Top + Root.BorderThickness.Bottom + Root.Padding.Top + Toolbar.DesiredSize.Height + Root.RowSpacing + Root.Padding.Bottom;
-        double bodyLimit = Math.Max(1, Math.Min(480, (work.Height - 16 - frameHeight) / scale - fixedHeight));
+        double fixedHeight = Root.BorderThickness.Top + Root.BorderThickness.Bottom + Root.Padding.Top + Toolbar.DesiredSize.Height + Selector.DesiredSize.Height + Root.RowSpacing * 2 + Root.Padding.Bottom;
+        double bodyLimit = Math.Max(1, Math.Min(690, (work.Height - 16 - frameHeight) / scale - fixedHeight));
         double bodyHeight = Body.DesiredSize.Height;
         bool overflow = bodyHeight > bodyLimit;
         Scroller.VerticalScrollBarVisibility = overflow ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
@@ -183,183 +230,32 @@ public sealed partial class Panel : Window
             DeleteObject(region);
     }
     private void PowerChanged(object sender, PowerModeChangedEventArgs args)
-    { if (args.Mode == PowerModes.Resume) DispatcherQueue.TryEnqueue(() => _ = Refresh()); }
-    private async Task Refresh()
+    { if (args.Mode == PowerModes.Resume) DispatcherQueue.TryEnqueue(() => RefreshAll()); }
+    private void RefreshAll(int minimum = 0)
     {
-        if (loading || closing) return;
-        loading = true; lastAttempt = DateTimeOffset.Now; RenderState();
-        try
+        foreach (var service in states.Keys) Refresh(service, minimum);
+    }
+    private void Refresh(Service service, int minimum = 0)
+    {
+        if (closing || picking || !states.TryGetValue(service, out var state)) return;
+        _ = state.Refresh(service == Service.Codex ? temporaryCli ?? settings.CliPath : temporaryAgy ?? settings.AgyPath, minimum);
+    }
+    private void Changed(ServiceState state)
+    {
+        if (closing || !states.TryGetValue(state.Service, out var current) || current != state) return;
+        if (state.Service == Service.Antigravity && settings.AntigravityGroup is { } key &&
+            state.Groups.FirstOrDefault(g => g.Key == key).Value?.GroupId is { } id && id != key)
+            Save(settings with { AntigravityGroup = id });
+        if (state == ActiveState)
         {
-            path = Cli.Locate(temporaryCli ?? settings.CliPath);
-            cliVersion = null;
-            if (path == null) throw new SetupIssue("尚未找到 Codex CLI，请安装或选择已有 CLI。");
-            try { cliVersion = await Cli.Version(path,lifetime.Token); }
-            catch (Win32Exception e) { throw new SetupIssue(e.Message); }
-            inspection = await Cli.Read(path,version,lifetime.Token);
-            success = DateTimeOffset.Now; error = null;
-            history = null;
-            historyWarning = null;
-            if (inspection.HistoryKey is { } accountKey)
+            if (!state.Loading)
             {
-                try { history = WeeklyHistory.Update(accountKey, inspection.Snapshot, success.Value, inspection.Plan); }
-                catch (Exception) { historyWarning = "无法读写历史记录，原数据已保留。"; }
+                UpdateCards();
+                if (showingHistory) RenderHistory();
             }
-            else historyWarning = "无法识别当前账户，已暂停记录。";
-            if (showingHistory) RenderHistory();
+            RenderState();
         }
-        catch (OperationCanceledException) when (closing) { }
-        catch (Exception e)
-        {
-            error = e.Message;
-            if (e is SetupIssue) { guide = true; inspection = null; success = null; }
-        }
-        finally
-        {
-            loading = false;
-            if (!closing) { UpdateCards(); RenderState(); QueueLayout(); }
-        }
-    }
-    private void UpdateCards()
-    {
-        if (inspection == null) { Cards.Children.Clear(); return; }
-        var snapshot = inspection.Snapshot;
-        var credits = snapshot.RateLimitResetCredits;
-        var expiries = credits?.SortedExpiries() ?? [];
-        var existing = Cards.Children.OfType<QuotaCard>().ToDictionary(card => card.Key);
-        int index = 0;
-        void Place(UIElement element)
-        {
-            int old = Cards.Children.IndexOf(element);
-            if (old != index)
-            {
-                if (old >= 0) Cards.Children.RemoveAt(old);
-                Cards.Children.Insert(index, element);
-            }
-            index++;
-        }
-        foreach (var (bucket, slot, label, window) in snapshot.Cards(inspection.Plan))
-        {
-            if (existing.TryGetValue((bucket, slot), out var card))
-                card.UpdateWindow(label, window, expiries);
-            else
-                card = new QuotaCard((bucket, slot), label, window, expiries, settings.ProgressStyle);
-            Place(card);
-        }
-        if (index == 0)
-            Place(Cards.Children.OfType<TextBlock>().FirstOrDefault() ?? new TextBlock { Text = "当前账户未返回额度窗口" });
-        if (credits != null)
-        {
-            var footer = Cards.Children.OfType<CreditsFooter>().FirstOrDefault();
-            if (footer == null || !footer.Matches(credits.AvailableCount, expiries))
-                footer = new CreditsFooter(credits.AvailableCount, expiries, footer?.Expanded == true);
-            Place(footer);
-        }
-        while (Cards.Children.Count > index) Cards.Children.RemoveAt(Cards.Children.Count - 1);
-    }
-    private void HistoryClick(object sender, RoutedEventArgs e)
-    {
-        showingHistory = !showingHistory;
-        if (showingHistory) RenderHistory();
-        RenderState();
-        Scroller.ChangeView(null, 0, null);
-        QueueLayout();
-    }
-    private void RenderHistory()
-    {
-        var previous = SelectedHistory?.Sample;
-        var entries = history?.VisibleEntries(DateTimeOffset.Now).ToArray() ?? [];
-        HistoryEmpty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryDetail.Visibility = HistoryHint.Visibility = entries.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryPicker.Visibility = entries.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryPicker.Items.Clear();
-        if (entries.Length == 0)
-        {
-            HistoryMessage.Text = historyWarning ?? "暂无已结束的窗口\n窗口到期或提前重置后，可在这里回看用量。";
-            return;
-        }
-        foreach (var item in entries)
-        {
-            HistoryPicker.Items.Add(new ComboBoxItem {
-                Content = $"{item.Sample.Start.LocalDateTime:yyyy/MM/dd} – {item.Reset.LocalDateTime:MM/dd}    ·    已用 {item.Sample.Used:F1}%",
-                Tag = item
-            });
-        }
-        HistoryPicker.SelectedIndex = Math.Max(0, Array.FindIndex(entries, e => e.Sample == previous));
-    }
-    private WeeklyHistory.Entry? SelectedHistory => (HistoryPicker.SelectedItem as ComboBoxItem)?.Tag as WeeklyHistory.Entry;
-
-    private void ResizeHistory(object sender, SizeChangedEventArgs e) => DrawHistoryMeter();
-    private void DrawHistoryMeter()
-    {
-        if (SelectedHistory is not { } entry) return;
-        HistoryFill.Width = HistoryTrack.ActualWidth * entry.Sample.Used / 100;
-        HistoryMarker.X = Math.Max(0, HistoryTrack.ActualWidth - 2) * entry.Expected / 100;
-    }
-    private void SelectHistory(object sender, SelectionChangedEventArgs e)
-    {
-        if (SelectedHistory is not { } entry) return;
-        var sample = entry.Sample;
-        var delta = sample.Used - entry.Expected;
-        var early = entry.Reset < sample.End;
-        HistoryStatus.Text = early ? "提前重置" : entry.NextStart == null ? "到期 · 暂计" : "自然到期";
-        HistoryUsed.Text = $"{sample.Used:F1}%";
-        HistoryDelta.Text = Math.Abs(delta) < 0.05 ? "与预算持平" : $"{(delta > 0 ? "领先" : "落后")}预算 {Math.Abs(delta):F1} 个百分点";
-        HistoryTheory.Text = $"理论已用 {entry.Expected:F1}%";
-        HistoryRemaining.Text = $"实际剩余 {100 - sample.Used:F1}% · 理论剩余 {100 - entry.Expected:F1}%";
-        HistoryStart.Text = $"{sample.Start.LocalDateTime:yyyy-MM-dd HH:mm}";
-        HistoryEndTitle.Text = early ? "推算结束" : "窗口结束";
-        HistoryEnd.Text = $"{entry.Reset.LocalDateTime:yyyy-MM-dd HH:mm}";
-        HistoryNote.Text = early ? $"原定到期 {sample.End.LocalDateTime:MM-dd HH:mm}" :
-            entry.NextStart > sample.End ? $"下期开始 {entry.NextStart.Value.LocalDateTime:MM-dd HH:mm}" : "";
-        HistorySample.Text = $"最后采样 {sample.SampledAt.LocalDateTime:MM-dd HH:mm}";
-        ToolTipService.SetToolTip(HistoryStart, $"{sample.Start.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
-        ToolTipService.SetToolTip(HistoryEnd, $"{entry.Reset.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
-        ToolTipService.SetToolTip(HistorySample, $"{sample.SampledAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
-        DrawHistoryMeter();
-    }
-    private void RenderState()
-    {
-        Guide.Visibility = guide ? Visibility.Visible : Visibility.Collapsed;
-        if (guide || inspection == null) showingHistory = false;
-        HistoryButton.Visibility = showingHistory || guide || inspection == null ? Visibility.Collapsed : Visibility.Visible;
-        HistoryPanel.Visibility = showingHistory ? Visibility.Visible : Visibility.Collapsed;
-        Cards.Visibility = guide || showingHistory ? Visibility.Collapsed : Visibility.Visible;
-        Notice.IsOpen = error != null; Notice.Message = error ?? "";
-        CliInfo.Text = cliVersion != null ? $"{cliVersion}\n{path}" : loading ? "正在检测…" : "安装命令：npm install -g @openai/codex";
-        LoginButton.IsEnabled = cliVersion != null && !loading;
-        StartButton.IsEnabled = inspection != null && error == null && !loading;
-        RefreshButton.IsEnabled = PickMenu.IsEnabled = PickButton.IsEnabled = RetryButton.IsEnabled = !loading;
-        Tick();
-    }
-    private void Tick()
-    {
-        var now = DateTimeOffset.Now;
-        Status.Text = loading ? "更新中…" : success is not { } updated ? "尚未获取额度" :
-            (now-updated).TotalMinutes < 1 ? "刚刚更新" : $"{(int)(now-updated).TotalMinutes} 分钟前更新";
-        StatusSpinner.IsActive = loading;
-        StatusSpinner.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
-        StatusDot.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
-        string statusColor = success == null ? "TextFillColorSecondaryBrush" : "SystemFillColorSuccessBrush";
-        StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[error != null ? "SystemFillColorCautionBrush" : statusColor];
-        var first = inspection?.Snapshot.Cards(inspection.Plan).FirstOrDefault().Window;
-        var remaining = first?.Remaining is double r ? $"{Math.Round(r, MidpointRounding.AwayFromZero)}%" : null;
-        var difference = first?.UsedPercent - first?.Theory(now);
-        var budget = difference is not double d ? null : Math.Abs(d) < 0.05 ? "0.0%" : d.ToString("+0.0;-0.0") + "%";
-        var warning = error != null || inspection?.Snapshot.Cards(inspection.Plan).Any(c => c.Window.End <= now) == true;
-        var value = settings.MenuBarDisplay switch {
-            MenuBarDisplay.IconOnly => "", MenuBarDisplay.Budget => budget, _ => remaining
-        } ?? (loading ? "…" : "—");
-        if (warning && settings.MenuBarDisplay != MenuBarDisplay.IconOnly) value += " !";
-        TrayValue.Text = value;
-        TrayValue.Visibility = value.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        string summary = $"剩余 {remaining ?? "—"} · 预算偏差 {budget ?? "—"}";
-        tray.Update(first?.Remaining, error ?? $"近星点 {value}\n{summary}", settings.DepletionDirection, value);
-        if (!guide && AppWindow.IsVisible)
-        {
-            Cards.Children.OfType<CreditsFooter>().FirstOrDefault()?.Tick(now);
-            var notice = feed.Notice(now);
-            foreach (var c in Cards.Children.OfType<QuotaCard>()) c.Tick(now, notice);
-        }
+        else Tick();
     }
     private void ConfigureMenu()
     {
@@ -389,7 +285,7 @@ public sealed partial class Panel : Window
                 }
                 if (old.Theme != next.Theme) ApplyTheme();
                 if (old.ProgressStyle != next.ProgressStyle)
-                    foreach (var card in Cards.Children.OfType<QuotaCard>()) card.SetProgressStyle(next.ProgressStyle);
+                    foreach (var card in WindowCards) card.SetProgressStyle(next.ProgressStyle);
                 Tick(); QueueLayout();
             };
             item.Tag = value;
@@ -420,40 +316,10 @@ public sealed partial class Panel : Window
         image.SetSource(stream);
         EnergyPreview.Source = image;
     }
-    private void SetupClick(object sender, RoutedEventArgs e) { guide = true; RenderState(); LayoutPanel(); _ = Refresh(); }
-    private void StartClick(object sender, RoutedEventArgs e)
-    {
-        if (inspection == null || !Save(settings with { HasCompletedSetup = true })) return;
-        guide = false; RenderState(); LayoutPanel();
-    }
     private bool Save(Settings next)
     {
-        try { next.Save(); settings = next; return true; }
-        catch (Exception e) { error = e.Message; RenderState(); return false; }
+        try { next.Save(); settings = next; actionError = null; return true; }
+        catch (Exception) { actionError = "无法保存设置，请检查本地目录权限。"; RenderState(); return false; }
     }
-    private async void PickClick(object sender, RoutedEventArgs e)
-    {
-        picking = true;
-        try
-        {
-            var picker = new FileOpenPicker();
-            picker.FileTypeFilter.Add(".exe"); picker.FileTypeFilter.Add(".cmd");
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            if (await picker.PickSingleFileAsync() is { } file && Save(settings with { CliPath = file.Path }))
-            { temporaryCli = null; inspection = null; success = null; await Refresh(); }
-        }
-        catch (Exception ex) { error = ex.Message; RenderState(); }
-        finally { picking = false; }
-    }
-    private void CopyClick(object sender, RoutedEventArgs e)
-    {
-        var data = new DataPackage(); data.SetText("codex login"); Clipboard.SetContent(data);
-    }
-    private void LoginClick(object sender, RoutedEventArgs e)
-    {
-        try { if (path != null) Cli.Login(path); }
-        catch (Exception ex) { error = ex.Message; RenderState(); }
-    }
-    private void RefreshClick(object sender, RoutedEventArgs e) => _ = Refresh();
     private void ExitClick(object sender, RoutedEventArgs e) { closing = true; Close(); }
 }

@@ -5,7 +5,8 @@ using System.Text.Json;
 
 namespace Perihel;
 
-internal record QuotaWindow(double? UsedPercent, double? WindowDurationMins, long? ResetsAt)
+internal record QuotaWindow(double? UsedPercent, double? WindowDurationMins, long? ResetsAt,
+    int? RemainingCount = null, string? LimitLabel = null)
 {
     public DateTimeOffset? End => ResetsAt is >= -62135596800 and <= 253402300799
         ? DateTimeOffset.FromUnixTimeSeconds(ResetsAt.Value) : null;
@@ -36,7 +37,14 @@ internal record QuotaWindow(double? UsedPercent, double? WindowDurationMins, lon
         double d => $"{(d > 0 ? "领先" : "落后")}预算 {Math.Abs(d):F1}%"
     };
 }
-internal record Bucket(string? LimitName, string? PlanType, QuotaWindow? Primary, QuotaWindow? Secondary);
+internal record Bucket(string? LimitName, string? PlanType, QuotaWindow? Primary, QuotaWindow? Secondary,
+    QuotaWindow[]? Additional = null, string? Detail = null, string? GroupId = null)
+{
+    public IEnumerable<(QuotaWindow Window, int Slot)> Windows =>
+        new[] { Primary, Secondary }.Concat(Additional ?? [])
+            .Select((w, i) => (Window: w!, Slot: i)).Where(pair => pair.Window != null)
+            .OrderByDescending(pair => pair.Window.WindowDurationMins == 10080);
+}
 internal record ResetCredit(double? ExpiresAt)
 {
     public DateTimeOffset? Expiry => ExpiresAt is >= -62135596800 and <= 253402300799
@@ -60,24 +68,30 @@ internal record ResetCredit(double? ExpiresAt)
 }
 internal record ResetCredits(int? AvailableCount, ResetCredit[]? Credits)
 {
-    public DateTimeOffset?[] SortedExpiries() => (Credits ?? []).Select(c => c?.Expiry)
+    public DateTimeOffset?[] SortedExpiries() => AvailableCount == 0 ? [] : (Credits ?? []).Select(c => c?.Expiry)
         .OrderBy(d => !d.HasValue).ThenBy(d => d).ToArray();
 }
 internal record Snapshot(Dictionary<string, Bucket>? RateLimitsByLimitId, Bucket? RateLimits, ResetCredits? RateLimitResetCredits)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public IEnumerable<KeyValuePair<string, Bucket>> Groups(bool agy = false)
+    {
+        if (RateLimitsByLimitId is not { Count: > 0 } buckets)
+            return RateLimits == null ? [] : [new("codex", RateLimits)];
+        return agy
+            ? buckets.OrderByDescending(p => p.Value.GroupId == "gemini" || p.Key.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+            : buckets.OrderBy(p => p.Key != "codex").ThenBy(p => p.Key, StringComparer.Ordinal);
+    }
     public IEnumerable<(string Bucket, int Slot, string AccountLabel, QuotaWindow Window)> Cards(string? accountPlan)
     {
-        var buckets = RateLimitsByLimitId is { Count: > 0 } ? RateLimitsByLimitId : new();
-        if (buckets.Count == 0 && RateLimits != null) buckets = new() { ["codex"] = RateLimits };
-        foreach (var (key, bucket) in buckets.OrderBy(p => p.Key != "codex").ThenBy(p => p.Key, StringComparer.Ordinal))
+        foreach (var (key, bucket) in Groups())
         {
             var name = bucket.LimitName ?? (key == "codex" ? "Codex" : key);
-            foreach (var (w, slot) in new[] { (bucket.Primary, 0), (bucket.Secondary, 1) }.Where(p => p.Item1 != null).OrderBy(p => p.Item1!.WindowDurationMins != 10080))
-                yield return (key, slot, $"{name} · {Plan(bucket.PlanType ?? accountPlan)}", w!);
+            foreach (var (w, slot) in bucket.Windows)
+                yield return (key, slot, $"{name} · {Plan(bucket.PlanType ?? accountPlan)}", w);
         }
     }
-    private static string Plan(string? p) => p switch {
+    internal static string Plan(string? p) => p switch {
         "free" => "Free", "go" => "Go", "plus" => "Plus", "prolite" => "Pro 100", "pro" => "Pro 200", "promax" => "Pro 500",
         "team" or "self_serve_business_prolite" or "self_serve_business_usage_based" => "Business",
         "business" or "ent26" or "enterprise" or "enterprise_cbp_automation" or "enterprise_cbp_usage_based" => "Enterprise",

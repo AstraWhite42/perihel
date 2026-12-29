@@ -1,7 +1,7 @@
 <Window x:Class="Perihel.Panel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="近星点">
-  <Grid x:Name="Root" Padding="16" RowSpacing="12" CornerRadius="14" BorderThickness="1" BorderBrush="{ThemeResource PanelOutline}" UseLayoutRounding="True" Language="zh-CN">
+  <Grid x:Name="Root" Padding="16" RowSpacing="9" CornerRadius="14" BorderThickness="1" BorderBrush="{ThemeResource PanelOutline}" UseLayoutRounding="True" Language="zh-CN">
     <Grid.Resources><Style x:Key="AcrylicSurface" TargetType="Grid"><Setter Property="Background" Value="Transparent"/></Style><Style x:Key="SolidSurface" TargetType="Grid"><Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/></Style></Grid.Resources>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Grid x:Name="Toolbar" ColumnSpacing="3">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Border Width="32" Height="32" CornerRadius="9" Background="{ThemeResource AccentFillColorDefaultBrush}">
@@ -29,24 +29,47 @@
           <TextBlock x:Name="InfoVersion" Style="{ThemeResource CaptionTextBlockStyle}"/>
         </StackPanel></Flyout></Button.Flyout>
       </Button>
-      <Button Grid.Column="5" Style="{StaticResource ToolButton}" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置"><FontIcon Glyph="&#xE713;" FontSize="15"/>
-        <Button.Flyout><MenuFlyout x:Name="SettingsMenu"><MenuFlyoutSubItem x:Name="ThemeMenu" Text="主题"/><MenuFlyoutSubItem x:Name="DirectionMenu" Text="能量格熄灭方向"/><MenuFlyoutSubItem x:Name="DisplayMenu" Text="托盘显示"/><MenuFlyoutSubItem x:Name="SegmentsMenu" Text="进度条分段"/><MenuFlyoutSeparator/><MenuFlyoutItem Text="连接与登录引导" Click="SetupClick"/><MenuFlyoutItem x:Name="PickMenu" Text="选择已有 CLI…" Click="PickClick"/><MenuFlyoutSeparator/><MenuFlyoutItem Text="退出近星点" Click="ExitClick"/></MenuFlyout></Button.Flyout>
+      <Button x:Name="Gear" Grid.Column="5" Style="{StaticResource ToolButton}" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置"><FontIcon Glyph="&#xE713;" FontSize="15"/>
+        <Button.Flyout><MenuFlyout x:Name="SettingsMenu" Opening="MenuOpening">
+          <MenuFlyoutSubItem x:Name="ServicesMenu" Text="启用服务"/>
+          <MenuFlyoutSubItem x:Name="SourceMenu" Text="托盘来源"/>
+          <MenuFlyoutItem x:Name="RetryMenu" Click="RefreshClick"/>
+          <MenuFlyoutSeparator/><MenuFlyoutSubItem x:Name="ThemeMenu" Text="主题"/><MenuFlyoutSubItem x:Name="DirectionMenu" Text="能量格熄灭方向"/><MenuFlyoutSubItem x:Name="DisplayMenu" Text="托盘显示"/><MenuFlyoutSubItem x:Name="SegmentsMenu" Text="进度条分段"/><MenuFlyoutSeparator/><MenuFlyoutItem x:Name="SetupMenu" Text="连接与登录引导" Click="SetupClick"/><MenuFlyoutItem x:Name="PickMenu" Text="选择已有 CLI…" Click="PickClick"/><MenuFlyoutSeparator/><MenuFlyoutItem Text="退出近星点" Click="ExitClick"/></MenuFlyout></Button.Flyout>
       </Button>
     </Grid>
-    <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+    <Grid x:Name="Selector" Grid.Row="1" ColumnSpacing="6">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <ToggleButton x:Name="CodexTab" HorizontalAlignment="Stretch" Click="SelectClick" Padding="5,4">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon x:Name="CodexPinned" Glyph="&#xE718;" FontSize="12"/>
+          <TextBlock Text="Codex"/>
+          <TextBlock x:Name="CodexAmount" FontWeight="SemiBold"/>
+        </StackPanel>
+      </ToggleButton>
+      <ToggleButton x:Name="AgyTab" Grid.Column="1" HorizontalAlignment="Stretch" Click="SelectClick" Padding="5,4">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon x:Name="AgyPinned" Glyph="&#xE718;" FontSize="12"/>
+          <TextBlock Text="Antigravity"/>
+          <TextBlock x:Name="AgyAmount" FontWeight="SemiBold"/>
+        </StackPanel>
+      </ToggleButton>
+    </Grid>
+    <ScrollViewer x:Name="Scroller" Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
       <StackPanel x:Name="Body" VerticalAlignment="Top" Spacing="10">
-        <InfoBar x:Name="Notice" IsClosable="False" Severity="Warning"/>
+        <InfoBar x:Name="Notice" IsClosable="False" Severity="Warning">
+          <InfoBar.Content><StackPanel Orientation="Horizontal" Spacing="8"><Button Content="重试" x:Name="RetryAction" Click="RefreshClick"/><Button Content="连接与登录" x:Name="Reconnect" Click="ReconnectClick"/></StackPanel></InfoBar.Content>
+        </InfoBar>
         <StackPanel x:Name="Guide" Spacing="12">
-          <TextBlock Text="连接 Codex CLI" FontSize="22" FontWeight="SemiBold"/>
-          <TextBlock Text="使用本机 CLI 读取你的 ChatGPT 订阅额度。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="GuideTitle" FontSize="22" FontWeight="SemiBold"/>
+          <TextBlock x:Name="GuideDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
           <Border Style="{StaticResource GuideCard}"><StackPanel Spacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE756;" FontSize="15" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><TextBlock Text="检测 CLI" FontWeight="SemiBold"/></StackPanel>
             <TextBlock x:Name="CliInfo" IsTextSelectionEnabled="True" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"/>
-            <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="选择 CLI…" Click="PickClick" x:Name="PickButton"/><HyperlinkButton Content="安装说明" NavigateUri="https://developers.openai.com/codex/windows/"/></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="选择 CLI…" Click="PickClick" x:Name="PickButton"/><HyperlinkButton Content="安装与更新说明" x:Name="InstallLink"/></StackPanel>
           </StackPanel></Border>
           <Border Style="{StaticResource GuideCard}"><StackPanel Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE77B;" FontSize="15" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><TextBlock Text="登录 ChatGPT 账户" FontWeight="SemiBold"/></StackPanel>
-            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="5" Padding="9,5"><TextBlock Text="codex login" FontFamily="Cascadia Mono, Consolas" FontSize="13" IsTextSelectionEnabled="True"/></Border>
+            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE77B;" FontSize="15" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><TextBlock x:Name="LoginTitle" FontWeight="SemiBold"/></StackPanel>
+            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="5" Padding="9,5"><TextBlock x:Name="LoginCommand" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="13" IsTextSelectionEnabled="True"/></Border>
             <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="打开终端登录" x:Name="LoginButton" Click="LoginClick"/><Button Content="复制命令" Click="CopyClick"/></StackPanel>
           </StackPanel></Border>
           <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="StartButton" Content="开始使用" Padding="20,6" Style="{ThemeResource AccentButtonStyle}" Click="StartClick"/><Button x:Name="RetryButton" Content="重新检测" Click="RefreshClick"/></StackPanel>

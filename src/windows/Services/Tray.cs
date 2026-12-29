@@ -15,9 +15,9 @@ internal sealed class Tray : IDisposable
     private (int, bool, DepletionDirection) appearance = (-2,false,default);
     public event Action<Bitmap>? ImageChanged;
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
-    public Tray(Action toggle)
+    public Tray(Action toggle, Action menu)
     {
-        void Click(object? sender, Forms.MouseEventArgs e) { if (e.Button is Forms.MouseButtons.Left or Forms.MouseButtons.Right) toggle(); }
+        void Click(object? sender, Forms.MouseEventArgs e) { if (e.Button == Forms.MouseButtons.Left) toggle(); else if (e.Button == Forms.MouseButtons.Right) menu(); }
         item.MouseClick += Click;
 
         item.Visible = true;

@@ -45,12 +45,14 @@ internal static class Cli
 
     private static void Stop(Process p)
     {
-        if (!p.HasExited) { try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } }
+        try { if (!p.HasExited) p.Kill(entireProcessTree: true); }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
     }
     public static async Task<string> Version(string path, CancellationToken stop)
     {
         using var p = Process.Start(Command(path, "--version")) ?? throw new SetupIssue("无法启动 CLI。");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var cleanup = timeout.Token.Register(() => Stop(p));
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
@@ -68,6 +70,7 @@ internal static class Cli
     {
         using var p = Process.Start(Command(path, "app-server")) ?? throw new SetupIssue("无法启动 CLI。");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var cleanup = timeout.Token.Register(() => Stop(p));
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
         var output = p.StandardOutput.BaseStream;
@@ -106,8 +109,8 @@ internal static class Cli
                         if (error.TryGetProperty("code", out var code) && code.TryGetInt32(out int c) && c == -32601)
                             throw new SetupIssue("此版本缺少额度接口，请更新 CLI。");
                         if (new[] {"401","unauthorized","not authenticated","not logged","login","sign in","token expired","requires chatgpt"}
-                            .Any(s => message.Contains(s, StringComparison.OrdinalIgnoreCase))) throw new SetupIssue("登录已失效，请重新登录 ChatGPT 账户。");
-                        throw new IOException(message);
+                            .Any(s => message.Contains(s, StringComparison.OrdinalIgnoreCase))) throw new LoginRequired("登录已失效，请重新登录 ChatGPT 账户。");
+                        throw new IOException("读取 Codex 额度失败，请检查网络后重试。");
                     }
                     var result = msg.GetProperty("result");
                     if (expected == 1)
@@ -119,7 +122,7 @@ internal static class Cli
                     {
                         if (!result.TryGetProperty("account", out var a) || a.ValueKind != JsonValueKind.Object ||
                             !a.TryGetProperty("type", out var type) || type.GetString() is not ("chatgpt" or "chatgptAuthTokens"))
-                            throw new SetupIssue("请使用 ChatGPT 账户登录 Codex CLI。");
+                            throw new LoginRequired("请使用 ChatGPT 账户登录 Codex CLI。");
                         email = a.TryGetProperty("email", out var mail) && mail.ValueKind == JsonValueKind.String ? mail.GetString() : null;
                         plan = a.TryGetProperty("planType", out var field) ? field.GetString() : null;
                         await Send(new { id = 3, method = "account/rateLimits/read" });
