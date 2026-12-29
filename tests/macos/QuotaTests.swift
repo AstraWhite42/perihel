@@ -4,6 +4,7 @@ import AppKit
 struct QuotaTests {
     static func main() throws {
         let now = parseISODate("2026-01-01T00:00:00Z")!
+        try testWeeklyHistory(Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 604800))
         func read(_ groups: String) throws -> Snapshot {
             let json = #"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":\#(groups)}}}"#
             return try AntigravityReader.snapshot(from: Data(json.utf8), now: now)
@@ -207,5 +208,84 @@ struct QuotaTests {
         let start = ProcessInfo.processInfo.systemUptime
         precondition(AntigravityPlan.read(path: cli.path, timeout: 0.25) == nil)
         precondition(ProcessInfo.processInfo.systemUptime - start < 2)
+    }
+
+    static func testWeeklyHistory(_ start: Date) throws {
+        let week: TimeInterval = 604800
+        let end = start.addingTimeInterval(week)
+        let mid = start.addingTimeInterval(week / 2)
+        func snapshot(_ used: Double, _ deadline: Date?, cards: Int = 1) -> Snapshot {
+            let short = Window(usedPercent: 0, windowDurationMins: 300, resetsAt: nil)
+            let weekly = Window(usedPercent: used, windowDurationMins: 10080, resetsAt: deadline?.timeIntervalSince1970)
+            return Snapshot(rateLimits: Bucket(limitName: nil, primary: short, secondary: weekly, planType: nil),
+                            rateLimitsByLimitId: nil, rateLimitResetCredits: Resets(availableCount: cards, credits: nil))
+        }
+        var history = WeeklyHistory()
+        let shortOnly = Window(usedPercent: 50, windowDurationMins: 300, resetsAt: mid.timeIntervalSince1970)
+        let shortSnapshot = Snapshot(rateLimits: Bucket(limitName: nil, primary: shortOnly, secondary: nil, planType: nil),
+                                     rateLimitsByLimitId: nil, rateLimitResetCredits: nil)
+        history.observe(shortSnapshot, at: mid.addingTimeInterval(-60))
+        precondition(history.pending.isEmpty && history.entries.isEmpty)
+        history.observe(snapshot(38, end), at: start)
+        history.observe(snapshot(71, end, cards: 0), at: mid.addingTimeInterval(-60))
+        precondition(history.entries.isEmpty)
+        history.observe(shortSnapshot, at: mid)
+        precondition(history.pending["codex"]?.used == 71 && history.entries.isEmpty)
+        let data = try JSONEncoder().encode(history)
+        var restored = try JSONDecoder().decode(WeeklyHistory.self, from: data)
+        restored.observe(snapshot(0, end), at: end.addingTimeInterval(120))
+        precondition(restored.entries.isEmpty)
+        precondition(restored.visibleEntries(at: end).first?.reset == end)
+        restored.observe(snapshot(0, end.addingTimeInterval(week)), at: end.addingTimeInterval(180))
+        precondition(restored.pending["codex"]?.used == 71 && restored.entries.isEmpty)
+        let delayed = end.addingTimeInterval(7200)
+        restored.observe(snapshot(4, delayed.addingTimeInterval(week)), at: delayed.addingTimeInterval(3600))
+        precondition(restored.pending.count == 1 && restored.entries.count == 1)
+        let natural = restored.entries[0]
+        precondition(natural.reset == end && natural.nextStart == delayed && natural.expected == 100 && natural.delta == -29)
+        precondition(natural.sample.start == start && natural.sample.end == end && natural.sample.used == 71)
+        let next = snapshot(2, mid.addingTimeInterval(week))
+        history.observe(next, at: mid.addingTimeInterval(60))
+        history.observe(next, at: mid.addingTimeInterval(80))
+        precondition(history.entries.count == 1 && history.entries[0].reset == mid)
+        precondition(history.entries[0].expected == 50 && history.entries[0].delta == 21)
+        history.observe(snapshot(0, nil), at: mid.addingTimeInterval(120))
+        history.observe(snapshot(0, nil), at: mid.addingTimeInterval(140))
+        precondition(history.entries.count == 1 && history.pending.count == 1)
+        let second = mid.addingTimeInterval(600)
+        history.observe(snapshot(3, second.addingTimeInterval(week)), at: second.addingTimeInterval(900))
+        precondition(history.entries.count == 2 && history.entries[0].reset == second)
+        var unchanged = WeeklyHistory()
+        unchanged.observe(snapshot(80, end), at: start)
+        unchanged.observe(snapshot(0, end, cards: 0), at: mid)
+        precondition(unchanged.entries.isEmpty)
+        precondition(unchanged.visibleEntries(at: end).first?.expected == 100)
+        unchanged.observe(next, at: end.addingTimeInterval(60))
+        precondition(unchanged.visibleEntries(at: end.addingTimeInterval(60)).count == 1)
+        precondition(unchanged.entries.count == 1 && unchanged.entries[0].delta == 30)
+        precondition(unchanged.entries[0].reset == mid)
+        var boundary = WeeklyHistory()
+        boundary.observe(snapshot(100, end), at: mid)
+        boundary.observe(snapshot(5, end.addingTimeInterval(week)), at: end.addingTimeInterval(90))
+        precondition(boundary.entries.count == 1 && boundary.entries[0].reset == end && boundary.entries[0].delta == 0)
+
+        let suite = "perihel.tests.history." + UUID().uuidString
+        let settings = UserDefaults(suiteName: suite)!
+        defer { settings.removePersistentDomain(forName: suite) }
+        let a = WeeklyHistory.storageKey(id: "a", email: nil)!
+        let b = WeeklyHistory.storageKey(id: "b", email: nil)!
+        settings.set(data, forKey: a)
+        let store = Store(automaticRefresh: false, settings: settings)
+        func refresh(_ key: String) {
+            store.receive(.success(Inspection(snapshot: next, cliVersion: "", planType: nil, historyKey: key)), for: .codex)
+        }
+        refresh(a)
+        precondition(store.history.entries.count == 1)
+        refresh(b)
+        precondition(store.history.entries.isEmpty)
+        refresh(a)
+        precondition(store.history.entries.count == 1 && store.history.entries[0].reset == mid)
+        store.receive(.failure(QuotaError(message: "", issue: .loginRequired)), for: .codex)
+        precondition(store.history.entries.isEmpty)
     }
 }

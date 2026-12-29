@@ -30,6 +30,9 @@ public sealed partial class Panel : Window
     private readonly string version;
     private string? path, cliVersion, error;
     private Inspection? inspection;
+    private bool showingHistory;
+    private WeeklyHistory? history;
+    private string? historyWarning;
     private DateTimeOffset lastAttempt = DateTimeOffset.MinValue;
     private DateTimeOffset? success;
     private bool guide, loading, picking, closing;
@@ -194,6 +197,15 @@ public sealed partial class Panel : Window
             catch (Win32Exception e) { throw new SetupIssue(e.Message); }
             inspection = await Cli.Read(path,version,lifetime.Token);
             success = DateTimeOffset.Now; error = null;
+            history = null;
+            historyWarning = null;
+            if (inspection.HistoryKey is { } accountKey)
+            {
+                try { history = WeeklyHistory.Update(accountKey, inspection.Snapshot, success.Value, inspection.Plan); }
+                catch (Exception) { historyWarning = "无法读写历史记录，原数据已保留。"; }
+            }
+            else historyWarning = "无法识别当前账户，已暂停记录。";
+            if (showingHistory) RenderHistory();
         }
         catch (OperationCanceledException) when (closing) { }
         catch (Exception e)
@@ -244,10 +256,74 @@ public sealed partial class Panel : Window
         }
         while (Cards.Children.Count > index) Cards.Children.RemoveAt(Cards.Children.Count - 1);
     }
+    private void HistoryClick(object sender, RoutedEventArgs e)
+    {
+        showingHistory = !showingHistory;
+        if (showingHistory) RenderHistory();
+        RenderState();
+        Scroller.ChangeView(null, 0, null);
+        QueueLayout();
+    }
+    private void RenderHistory()
+    {
+        var previous = SelectedHistory?.Sample;
+        var entries = history?.VisibleEntries(DateTimeOffset.Now).ToArray() ?? [];
+        HistoryEmpty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryDetail.Visibility = HistoryHint.Visibility = entries.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPicker.Visibility = entries.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPicker.Items.Clear();
+        if (entries.Length == 0)
+        {
+            HistoryMessage.Text = historyWarning ?? "暂无已结束的窗口\n窗口到期或提前重置后，可在这里回看用量。";
+            return;
+        }
+        foreach (var item in entries)
+        {
+            HistoryPicker.Items.Add(new ComboBoxItem {
+                Content = $"{item.Sample.Start.LocalDateTime:yyyy/MM/dd} – {item.Reset.LocalDateTime:MM/dd}    ·    已用 {item.Sample.Used:F1}%",
+                Tag = item
+            });
+        }
+        HistoryPicker.SelectedIndex = Math.Max(0, Array.FindIndex(entries, e => e.Sample == previous));
+    }
+    private WeeklyHistory.Entry? SelectedHistory => (HistoryPicker.SelectedItem as ComboBoxItem)?.Tag as WeeklyHistory.Entry;
+
+    private void ResizeHistory(object sender, SizeChangedEventArgs e) => DrawHistoryMeter();
+    private void DrawHistoryMeter()
+    {
+        if (SelectedHistory is not { } entry) return;
+        HistoryFill.Width = HistoryTrack.ActualWidth * entry.Sample.Used / 100;
+        HistoryMarker.X = Math.Max(0, HistoryTrack.ActualWidth - 2) * entry.Expected / 100;
+    }
+    private void SelectHistory(object sender, SelectionChangedEventArgs e)
+    {
+        if (SelectedHistory is not { } entry) return;
+        var sample = entry.Sample;
+        var delta = sample.Used - entry.Expected;
+        var early = entry.Reset < sample.End;
+        HistoryStatus.Text = early ? "提前重置" : entry.NextStart == null ? "到期 · 暂计" : "自然到期";
+        HistoryUsed.Text = $"{sample.Used:F1}%";
+        HistoryDelta.Text = Math.Abs(delta) < 0.05 ? "与预算持平" : $"{(delta > 0 ? "领先" : "落后")}预算 {Math.Abs(delta):F1} 个百分点";
+        HistoryTheory.Text = $"理论已用 {entry.Expected:F1}%";
+        HistoryRemaining.Text = $"实际剩余 {100 - sample.Used:F1}% · 理论剩余 {100 - entry.Expected:F1}%";
+        HistoryStart.Text = $"{sample.Start.LocalDateTime:yyyy-MM-dd HH:mm}";
+        HistoryEndTitle.Text = early ? "推算结束" : "窗口结束";
+        HistoryEnd.Text = $"{entry.Reset.LocalDateTime:yyyy-MM-dd HH:mm}";
+        HistoryNote.Text = early ? $"原定到期 {sample.End.LocalDateTime:MM-dd HH:mm}" :
+            entry.NextStart > sample.End ? $"下期开始 {entry.NextStart.Value.LocalDateTime:MM-dd HH:mm}" : "";
+        HistorySample.Text = $"最后采样 {sample.SampledAt.LocalDateTime:MM-dd HH:mm}";
+        ToolTipService.SetToolTip(HistoryStart, $"{sample.Start.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
+        ToolTipService.SetToolTip(HistoryEnd, $"{entry.Reset.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
+        ToolTipService.SetToolTip(HistorySample, $"{sample.SampledAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
+        DrawHistoryMeter();
+    }
     private void RenderState()
     {
         Guide.Visibility = guide ? Visibility.Visible : Visibility.Collapsed;
-        Cards.Visibility = guide ? Visibility.Collapsed : Visibility.Visible;
+        if (guide || inspection == null) showingHistory = false;
+        HistoryButton.Visibility = showingHistory || guide || inspection == null ? Visibility.Collapsed : Visibility.Visible;
+        HistoryPanel.Visibility = showingHistory ? Visibility.Visible : Visibility.Collapsed;
+        Cards.Visibility = guide || showingHistory ? Visibility.Collapsed : Visibility.Visible;
         Notice.IsOpen = error != null; Notice.Message = error ?? "";
         CliInfo.Text = cliVersion != null ? $"{cliVersion}\n{path}" : loading ? "正在检测…" : "安装命令：npm install -g @openai/codex";
         LoginButton.IsEnabled = cliVersion != null && !loading;

@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace Perihel;
 
 internal class SetupIssue(string message) : Exception(message);
-internal record Inspection(Snapshot Snapshot, string? Plan);
+internal record Inspection(Snapshot Snapshot, string? Plan, string? HistoryKey);
 internal static class Cli
 {
     public static string? Locate(string? selected)
@@ -73,7 +73,7 @@ internal static class Cli
         var output = p.StandardOutput.BaseStream;
         var chunk = new byte[8192];
         using var line = new MemoryStream();
-        string? plan = null;
+        string? plan = null, email = null;
         async Task Send(object obj)
         {
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(obj) + "\n");
@@ -120,10 +120,12 @@ internal static class Cli
                         if (!result.TryGetProperty("account", out var a) || a.ValueKind != JsonValueKind.Object ||
                             !a.TryGetProperty("type", out var type) || type.GetString() is not ("chatgpt" or "chatgptAuthTokens"))
                             throw new SetupIssue("请使用 ChatGPT 账户登录 Codex CLI。");
+                        email = a.TryGetProperty("email", out var mail) && mail.ValueKind == JsonValueKind.String ? mail.GetString() : null;
                         plan = a.TryGetProperty("planType", out var field) ? field.GetString() : null;
                         await Send(new { id = 3, method = "account/rateLimits/read" });
                     }
-                    else return new(result.Deserialize<Snapshot>(Snapshot.Json) ?? throw new IOException("额度响应为空。"), plan);
+                    else return new(result.Deserialize<Snapshot>(Snapshot.Json) ?? throw new IOException("额度响应为空。"), plan,
+                        WeeklyHistory.AccountKey(result.TryGetProperty("accountId", out var accountId) && accountId.ValueKind == JsonValueKind.String ? accountId.GetString() : null, email));
                     expected++;
                 }
             }

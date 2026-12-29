@@ -16,7 +16,10 @@
         <Ellipse x:Name="StatusDot" Width="6" Height="6" Fill="{ThemeResource SystemFillColorSuccessBrush}"/>
         <TextBlock x:Name="Status" Style="{StaticResource Meta}"/>
       </StackPanel>
-      <Button x:Name="RefreshButton" Grid.Column="3" Style="{StaticResource ToolButton}" Click="RefreshClick" AutomationProperties.Name="刷新" ToolTipService.ToolTip="刷新"><FontIcon Glyph="&#xE72C;" FontSize="15"/></Button>
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3">
+        <Button x:Name="HistoryButton" Style="{StaticResource ToolButton}" Click="HistoryClick" AutomationProperties.Name="7 天窗口历史" ToolTipService.ToolTip="7 天窗口历史"><FontIcon Glyph="&#xE81C;" FontSize="15"/></Button>
+        <Button x:Name="RefreshButton" Style="{StaticResource ToolButton}" Click="RefreshClick" AutomationProperties.Name="刷新" ToolTipService.ToolTip="刷新"><FontIcon Glyph="&#xE72C;" FontSize="15"/></Button>
+      </StackPanel>
       <Button Grid.Column="4" Style="{StaticResource ToolButton}" AutomationProperties.Name="额度说明" ToolTipService.ToolTip="额度说明"><FontIcon Glyph="&#xE946;" FontSize="15"/>
         <Button.Flyout><Flyout><StackPanel MaxWidth="280" Spacing="8">
           <TextBlock Text="额度说明" Style="{ThemeResource SubtitleTextBlockStyle}"/>
@@ -47,6 +50,54 @@
             <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="打开终端登录" x:Name="LoginButton" Click="LoginClick"/><Button Content="复制命令" Click="CopyClick"/></StackPanel>
           </StackPanel></Border>
           <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="StartButton" Content="开始使用" Padding="20,6" Style="{ThemeResource AccentButtonStyle}" Click="StartClick"/><Button x:Name="RetryButton" Content="重新检测" Click="RefreshClick"/></StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="HistoryPanel" Spacing="10" Visibility="Collapsed">
+          <Grid>
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <Button Style="{StaticResource ToolButton}" AutomationProperties.Name="返回额度" Click="HistoryClick"><FontIcon Glyph="&#xE72B;" FontSize="14"/></Button>
+              <TextBlock Text="周额度历史" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="Codex  ·  7 天窗口" Style="{StaticResource Meta}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          </Grid>
+          <Border x:Name="HistoryEmpty" Style="{StaticResource GuideCard}">
+            <StackPanel Spacing="10" Padding="0,14">
+              <FontIcon Glyph="&#xE81C;" FontSize="26" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+              <TextBlock x:Name="HistoryMessage" TextAlignment="Center" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <ComboBox x:Name="HistoryPicker" HorizontalAlignment="Stretch" SelectionChanged="SelectHistory" AutomationProperties.Name="选择历史窗口"/>
+          <Border x:Name="HistoryDetail" Style="{StaticResource GuideCard}">
+            <StackPanel Spacing="9">
+              <Grid>
+                <TextBlock Text="实际已用" Style="{StaticResource Meta}"/>
+                <TextBlock x:Name="HistoryStatus" HorizontalAlignment="Right" Style="{StaticResource Meta}"/>
+              </Grid>
+              <Grid>
+                <TextBlock x:Name="HistoryUsed" FontSize="32" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                <TextBlock x:Name="HistoryDelta" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold"/>
+              </Grid>
+              <Grid x:Name="HistoryTrack" Height="16" SizeChanged="ResizeHistory">
+                <Border Background="{ThemeResource TrackBrush}" CornerRadius="4" Height="8"/>
+                <Border x:Name="HistoryFill" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Height="8" HorizontalAlignment="Left"/>
+                <Border Width="2" Background="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Left"><Border.RenderTransform><TranslateTransform x:Name="HistoryMarker"/></Border.RenderTransform></Border>
+              </Grid>
+              <Grid>
+                <TextBlock x:Name="HistoryTheory" Style="{StaticResource Meta}" FontSize="12"/>
+                <TextBlock x:Name="HistoryRemaining" Style="{StaticResource Meta}" FontSize="12" HorizontalAlignment="Right"/>
+              </Grid>
+              <Border Height="1" Background="{ThemeResource CardOutline}"/>
+              <Grid>
+                <StackPanel Spacing="4"><TextBlock Text="窗口开始" Style="{StaticResource Meta}"/><TextBlock x:Name="HistoryStart" FontSize="13" FontWeight="SemiBold"/></StackPanel>
+                <FontIcon Glyph="&#xE72A;" FontSize="12" HorizontalAlignment="Center"/>
+                <StackPanel Spacing="4" HorizontalAlignment="Right"><TextBlock x:Name="HistoryEndTitle" Style="{StaticResource Meta}" HorizontalAlignment="Right"/><TextBlock x:Name="HistoryEnd" FontSize="13" FontWeight="SemiBold"/></StackPanel>
+              </Grid>
+              <Grid>
+                <TextBlock x:Name="HistoryNote" Style="{StaticResource Meta}" FontSize="12"/>
+                <TextBlock x:Name="HistorySample" Style="{StaticResource Meta}" FontSize="12" HorizontalAlignment="Right"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="HistoryHint" Text="竖线表示理论已用。实际用量取最后一次采样，可能未包含离线消耗。" TextWrapping="Wrap" Style="{StaticResource Meta}"/>
         </StackPanel>
         <StackPanel x:Name="Cards" Spacing="10"/>
       </StackPanel>

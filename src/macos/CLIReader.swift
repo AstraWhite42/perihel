@@ -15,6 +15,7 @@ struct Inspection {
     let snapshot: Snapshot
     let cliVersion: String
     let planType: String?
+    var historyKey: String? = nil
 }
 
 final class CLIReader {
@@ -96,6 +97,7 @@ final class CLIReader {
         }
         try send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "perihel", "title": "近星点", "version": AppVersion.version]]])
         var accountPlan: String?
+        var email: String?
         var buffer = Data()
         let deadline = Date().addingTimeInterval(25)
         while Date() < deadline {
@@ -128,11 +130,13 @@ final class CLIReader {
                     guard let type = account?["type"] as? String, ["chatgpt", "chatgptAuthTokens"].contains(type) else {
                         throw QuotaError(message: "请在 Codex CLI 中登录你的 ChatGPT 订阅账户。API Key 登录不能用于订阅额度监控。", issue: .loginRequired)
                     }
+                    email = account?["email"] as? String
                     accountPlan = account?["planType"] as? String
                     try send(["id": 3, "method": "account/rateLimits/read"])
                 } else if id == 3, let result = response["result"] {
                     let snapshot = try JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: result))
-                    return Inspection(snapshot: snapshot, cliVersion: cliVersion, planType: accountPlan)
+                    return Inspection(snapshot: snapshot, cliVersion: cliVersion, planType: accountPlan,
+                                      historyKey: WeeklyHistory.storageKey(id: (result as? [String: Any])?["accountId"] as? String, email: email))
                 }
             }
         }

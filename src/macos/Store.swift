@@ -103,6 +103,28 @@ final class Store: ObservableObject {
         didSet { settings.set(theme.rawValue, forKey: "theme") }
     }
     var onChange: (() -> Void)?
+    @Published private(set) var history = WeeklyHistory()
+    @Published private(set) var historyWarning: String?
+    private func updateHistory(_ inspection: Inspection, at date: Date) {
+        guard let key = inspection.historyKey else {
+            history = WeeklyHistory()
+            historyWarning = "无法识别当前账户，已暂停记录。"
+            return
+        }
+        do {
+            var next = WeeklyHistory()
+            if let data = settings.data(forKey: key) {
+                next = try JSONDecoder().decode(WeeklyHistory.self, from: data)
+            }
+            next.observe(inspection.snapshot, at: date)
+            settings.set(try JSONEncoder().encode(next), forKey: key)
+            history = next
+            historyWarning = nil
+        } catch {
+            history = WeeklyHistory()
+            historyWarning = "无法读写历史记录，原数据已保留。"
+        }
+    }
     private let settings: UserDefaults
     private var timer: Timer?
     @Published private(set) var resetNews: ResetNewsFeed
@@ -166,6 +188,7 @@ final class Store: ObservableObject {
         states = states.filter { services.contains($0.key) }
         if !services.contains(menuSource) { menuSource = services.contains(.codex) ? .codex : .antigravity }
         if !services.contains(selected) { selected = menuSource }
+        if !services.contains(.codex) { history = WeeklyHistory() }
         if changeFeed { resetNews = ResetNewsFeed(automaticRefresh: automaticRefresh && services.contains(.codex)) }
         if !firstLaunch { settings.set(services.map(\.rawValue), forKey: "services") }
         onChange?()
@@ -204,12 +227,15 @@ final class Store: ObservableObject {
                 }
             }
             state.inspection = inspection
-            state.updatedAt = Date()
+            let receivedAt = Date()
+            state.updatedAt = receivedAt
             state.failure = nil
+            if service == .codex { updateHistory(inspection, at: receivedAt) }
         case .failure(let error):
             state.failure = error as? QuotaError ?? QuotaError(message: error.localizedDescription)
             // A signed-out account's quota must not be shown for the next login.
             if state.failure?.issue == .loginRequired {
+                if service == .codex { history = WeeklyHistory() }
                 state.clearTier()
                 state.inspection = nil
                 state.updatedAt = nil

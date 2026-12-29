@@ -118,6 +118,7 @@ struct PanelView: View {
     @ObservedObject var store: Store
     @ViewState private var contentHeight: CGFloat = 320
     @ViewState private var showCredits = false
+    @ViewState private var showHistory = false
     @ViewState private var showInfo = false
     init(store: Store, expanded: Bool = false) {
         self.store = store
@@ -138,6 +139,12 @@ struct PanelView: View {
                     Text(updateText).font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
                 }.help("\(updateText)\n\(dateText(store.updatedAt))")
+                if !showHistory && store.selected == .codex && !store.showSetup && store.current.inspection != nil {
+                    Button { showHistory.toggle() } label: {
+                        toolbarIcon("clock.arrow.circlepath")
+                    }.buttonStyle(.plain).help("7 天窗口历史")
+                        .accessibilityLabel("7 天窗口历史")
+                }
                 Button { store.refresh() } label: {
                     toolbarIcon("arrow.clockwise")
                 }.buttonStyle(.plain).disabled(store.loading).help("刷新 \(store.selected.title) 额度")
@@ -223,7 +230,9 @@ struct PanelView: View {
                 guard service == store.selected else { return }
                 if height > 0 && abs(contentHeight - height) > 0.5 { contentHeight = height }
             }
-            .id(service)
+            .id(service.rawValue + String(showHistory))
+            .onChange(of: service) { _ in showHistory = false }
+            .onChange(of: store.panelSession) { _ in showHistory = false }
 
         }.padding(Self.inset).frame(width: Self.width)
         .onChange(of: hasCreditDetails) { available in
@@ -318,6 +327,9 @@ struct PanelView: View {
             }
             if store.showSetup {
                 SetupView(store: store)
+            } else if showHistory && store.selected == .codex && store.current.inspection != nil {
+                WeeklyHistoryView(history: store.history, now: store.now, warning: store.historyWarning) { showHistory = false }
+                    .id(store.current.inspection?.historyKey)
             } else if let snapshot = store.snapshot {
                 let groups = store.selected == .antigravity ? store.groups : snapshot.buckets
                 ForEach(groups, id: \.0) { key, group in
