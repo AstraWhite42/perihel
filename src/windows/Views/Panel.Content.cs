@@ -32,7 +32,7 @@ public sealed partial class Panel
         if (ActiveState.Data is not { } data)
         {
             Cards.Children.Clear();
-            HistoryPicker.Items.Clear();
+            ClearHistory();
             showingHistory = false;
             return;
         }
@@ -67,15 +67,27 @@ public sealed partial class Panel
             ToolTipService.SetToolTip(title, group.Detail ?? key);
             var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             string? plan = group.PlanType ?? data.Plan ?? ActiveState.Tier;
-            var label = Caption(agy ? plan ?? "Antigravity" : Snapshot.Plan(plan));
+            var label = Caption("· " + (agy ? plan ?? "Antigravity" : Snapshot.Plan(plan)));
             label.MaxWidth = 142;
             ToolTipService.SetToolTip(label, label.Text);
-            tools.Children.Add(label);
+            var heading = new Grid { ColumnSpacing = 6 };
+            heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            heading.ColumnDefinitions.Add(new());
+            title.MaxWidth = 154;
+            heading.Children.Add(title);
+            Grid.SetColumn(label, 1);
+            heading.Children.Add(label);
+            var zone = TimeZoneInfo.Local;
+            var zoneLabel = Caption(TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var iana) ? iana : zone.Id);
+            zoneLabel.MaxWidth = 110;
+            ToolTipService.SetToolTip(zoneLabel, zone.DisplayName);
+            tools.Children.Add(zoneLabel);
             if (agy ? Both || ActiveState.Groups.Skip(1).Any() : Both && key == ActiveState.Groups.First().Key)
             {
                 var pinned = settings.MenuSource == selected && key == ActiveState.ActiveKey(settings.AntigravityGroup);
                 var pin = new Button { Style = Shared("ToolButton"), Width = 26, Height = 26,
                     Content = new FontIcon { Glyph = pinned ? "\uE77A" : "\uE718", FontSize = 13 } };
+                if (pinned) pin.Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
                 string hint = pinned ? "当前托盘来源" : "固定到托盘";
                 AutomationProperties.SetName(pin, hint + " · " + name);
                 ToolTipService.SetToolTip(pin, hint);
@@ -83,7 +95,7 @@ public sealed partial class Panel
                 pin.Click += (_, _) => Pin(service, key);
                 tools.Children.Add(pin);
             }
-            stack.Children.Insert(0, Pair(title, tools));
+            stack.Children.Insert(0, Pair(heading, tools));
             foreach (var (window, slot) in group.Windows)
             {
                 if (!windows.TryGetValue(slot, out var card))
@@ -103,66 +115,6 @@ public sealed partial class Panel
         while (Cards.Children.Count > index) Cards.Children.RemoveAt(Cards.Children.Count - 1);
     }
 
-    private void HistoryClick(object sender, RoutedEventArgs e)
-    {
-        showingHistory = !showingHistory;
-        if (showingHistory) RenderHistory();
-        RenderState();
-        Scroller.ChangeView(null, 0, null, true);
-    }
-    private void RenderHistory()
-    {
-        var previous = SelectedHistory?.Sample;
-        var entries = ActiveState.History?.VisibleEntries(DateTimeOffset.Now).ToArray() ?? [];
-        HistoryEmpty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryDetail.Visibility = HistoryHint.Visibility = entries.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryPicker.Visibility = entries.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryPicker.Items.Clear();
-        if (entries.Length == 0)
-        {
-            HistoryMessage.Text = ActiveState.HistoryWarning ?? "暂无已结束的窗口\n窗口到期或提前重置后，可在这里回看用量。";
-            return;
-        }
-        foreach (var item in entries)
-        {
-            HistoryPicker.Items.Add(new ComboBoxItem {
-                Content = $"{item.Sample.Start.LocalDateTime:yyyy/MM/dd} – {item.Reset.LocalDateTime:MM/dd}    ·    已用 {item.Sample.Used:F1}%",
-                Tag = item
-            });
-        }
-        HistoryPicker.SelectedIndex = Math.Max(0, Array.FindIndex(entries, e => e.Sample == previous));
-    }
-    private WeeklyHistory.Entry? SelectedHistory => (HistoryPicker.SelectedItem as ComboBoxItem)?.Tag as WeeklyHistory.Entry;
-
-    private void ResizeHistory(object sender, SizeChangedEventArgs e) => DrawHistoryMeter();
-    private void DrawHistoryMeter()
-    {
-        if (SelectedHistory is not { } entry) return;
-        HistoryFill.Width = HistoryTrack.ActualWidth * entry.Sample.Used / 100;
-        HistoryMarker.X = Math.Max(0, HistoryTrack.ActualWidth - 2) * entry.Expected / 100;
-    }
-    private void SelectHistory(object sender, SelectionChangedEventArgs e)
-    {
-        if (SelectedHistory is not { } entry) return;
-        var sample = entry.Sample;
-        var delta = sample.Used - entry.Expected;
-        var early = entry.Reset < sample.End;
-        HistoryStatus.Text = early ? "提前重置" : entry.NextStart == null ? "到期 · 暂计" : "自然到期";
-        HistoryUsed.Text = $"{sample.Used:F1}%";
-        HistoryDelta.Text = Math.Abs(delta) < 0.05 ? "与预算持平" : $"{(delta > 0 ? "领先" : "落后")}预算 {Math.Abs(delta):F1} 个百分点";
-        HistoryTheory.Text = $"理论已用 {entry.Expected:F1}%";
-        HistoryRemaining.Text = $"实际剩余 {100 - sample.Used:F1}% · 理论剩余 {100 - entry.Expected:F1}%";
-        HistoryStart.Text = $"{sample.Start.LocalDateTime:yyyy-MM-dd HH:mm}";
-        HistoryEndTitle.Text = early ? "推算结束" : "窗口结束";
-        HistoryEnd.Text = $"{entry.Reset.LocalDateTime:yyyy-MM-dd HH:mm}";
-        HistoryNote.Text = early ? $"原定到期 {sample.End.LocalDateTime:MM-dd HH:mm}" :
-            entry.NextStart > sample.End ? $"下期开始 {entry.NextStart.Value.LocalDateTime:MM-dd HH:mm}" : "";
-        HistorySample.Text = $"最后采样 {sample.SampledAt.LocalDateTime:MM-dd HH:mm}";
-        ToolTipService.SetToolTip(HistoryStart, $"{sample.Start.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
-        ToolTipService.SetToolTip(HistoryEnd, $"{entry.Reset.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
-        ToolTipService.SetToolTip(HistorySample, $"{sample.SampledAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
-        DrawHistoryMeter();
-    }
     private void RenderState()
     {
         bool agy = selected == Service.Antigravity;
@@ -178,14 +130,19 @@ public sealed partial class Panel
         Cards.Visibility = Show(!guide && !showingHistory);
         Notice.Message = actionError ?? state.Error ?? "";
         Notice.IsOpen = Notice.Message.Length > 0;
+        Notice.Title = !guide && actionError == null && state.Error != null && state.Data != null
+            ? "正在显示上次成功读取的额度" : "";
         Reconnect.Content = state.SignedOut ? "重新登录" : "连接与登录";
         Reconnect.Visibility = RetryAction.Visibility = Show(!guide);
+        ServiceInfoTitle.Text = agy ? "模型组" : "重置机会与周历史";
+        ServiceInfo.Text = agy ? "同组模型共享额度。悬停组名查看模型，点击图钉固定托盘来源。满额且重置时间未确定时隐藏预算和倒计时。" :
+            "橙色菱形表示重置机会到期，紫旗表示公开预告。时钟按钮可查看 7 天窗口历史，提前结束时间按新窗口起点推算。";
         GuideTitle.Text = agy ? "连接 Antigravity" : "连接 Codex CLI";
         GuideDescription.Text = agy ? "通过本机 agy 读取模型组额度。已登录时可直接重新检测。" : "使用本机 Codex CLI 读取 ChatGPT 订阅额度。";
         CliInfo.Text = state.Version != null ? $"{state.Version}\n{state.Path}" : state.Loading ? "正在检测…" :
             agy ? "请安装 agy 1.5.22 或更高版本。" : "安装命令：npm install -g @openai/codex";
         InstallLink.NavigateUri = new(agy ? "https://antigravity.google/docs/getting-started/?tab=cli" : "https://developers.openai.com/codex/windows/");
-        LoginCommand.Text = agy && state.Path is { } path
+        LoginCommand.Text = state.Path is { } path
             ? $"& '{path.Replace("'", "''")}' login"
             : agy ? "agy login" : "codex login";
         Reconnect.IsEnabled = !state.Loading;
@@ -220,6 +177,7 @@ public sealed partial class Panel
     {
         UpdateTabs();
         var now = DateTimeOffset.Now;
+        if (showingHistory && AppWindow.IsVisible && now >= nextHistoryExpiry) RenderHistory();
         var state = ActiveState;
         Status.Text = state.Loading ? "更新中…" : state.Updated is not { } updated ? "尚未读取" :
             state.Error != null ? updated.LocalDateTime.Date == now.LocalDateTime.Date

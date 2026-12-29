@@ -108,7 +108,25 @@ Snapshot Week(int remainingDays) => new(null, new(null, "plus", new(8, 300, null
 history.Observe(Week(4), now);
 history.Observe(Week(8), now.AddDays(1));
 Check(history.Pending.Count == 1 && history.Entries.Single().Reset == now.AddDays(1), "early Codex reset");
-Console.WriteLine("Quota, budget, group and settings checks passed.");
+var saved = JsonSerializer.Serialize(history);
+var resumed = JsonSerializer.Deserialize<WeeklyHistory>(saved)!;
+var deadline = now.AddDays(8);
+var shortOnly = new Snapshot(null, new(null, "plus", new(5, 300, now.AddHours(1).ToUnixTimeSeconds()), null), null);
+resumed.Observe(shortOnly, now.AddDays(2));
+resumed.Observe(new(null, new(null, "plus", new(0, 10080, now.AddDays(10).ToUnixTimeSeconds()), null), new(0, [])), now.AddDays(3));
+Check(resumed.Entries.Count == 1 && resumed.Pending["codex"].Used == 42, "short reset, expired credit and full estimate ignored");
+Check(resumed.VisibleEntries(deadline).First() is { NextStart: null, Expected: 100 }, "provisional expiry");
+var late = JsonSerializer.Deserialize<WeeklyHistory>(saved)!;
+late.Observe(Week(17), now.AddDays(11));
+late.Observe(Week(17), now.AddDays(12));
+Check(late.Entries.Count == 2 && late.Entries[0].Reset == deadline &&
+    late.Entries[0].NextStart == now.AddDays(10) && late.Entries[0].Expected == 100, "idle gap and repeat poll");
+resumed.Observe(Week(12), now.AddDays(9));
+Check(resumed.VisibleEntries(now.AddDays(9)).Count() == 2 && resumed.Entries[0].Reset == now.AddDays(5) &&
+    Math.Abs(resumed.Entries[0].Expected - 400.0 / 7) < 0.0001, "reconcile offline early reset without duplicates");
+Check(WeeklyHistory.AccountKey("a", null) != WeeklyHistory.AccountKey("b", null) &&
+    WeeklyHistory.AccountKey(null, null) == null, "account isolation");
+Console.WriteLine("Quota, budget, history, group and settings checks passed.");
 
 if (OperatingSystem.IsWindows())
 {

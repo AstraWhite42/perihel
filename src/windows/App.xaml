@@ -8,6 +8,8 @@
       </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="BehindBudget" Color="#08776F"/>
+          <SolidColorBrush x:Key="AheadBudget" Color="#AD520D"/>
           <SolidColorBrush x:Key="CardOutline" Color="#D7E0E8"/>
           <SolidColorBrush x:Key="PanelOutline" Color="#A8B6C5"/>
           <SolidColorBrush x:Key="TrackBrush" Color="#DDE6EF"/>
@@ -15,6 +17,8 @@
           <SolidColorBrush x:Key="ForecastSurface" Color="#F4EFFA"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
+          <SolidColorBrush x:Key="BehindBudget" Color="#50D6C7"/>
+          <SolidColorBrush x:Key="AheadBudget" Color="#FFBA66"/>
           <SolidColorBrush x:Key="CardOutline" Color="#3B4653"/>
           <SolidColorBrush x:Key="PanelOutline" Color="#647487"/>
           <SolidColorBrush x:Key="TrackBrush" Color="#42505E"/>
@@ -22,6 +26,8 @@
           <SolidColorBrush x:Key="ForecastSurface" Color="#372F47"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
+          <SolidColorBrush x:Key="BehindBudget" Color="{ThemeResource SystemColorWindowTextColor}"/>
+          <SolidColorBrush x:Key="AheadBudget" Color="{ThemeResource SystemColorWindowTextColor}"/>
           <SolidColorBrush x:Key="CardOutline" Color="{ThemeResource SystemColorWindowTextColor}"/>
           <SolidColorBrush x:Key="PanelOutline" Color="{ThemeResource SystemColorWindowTextColor}"/>
           <SolidColorBrush x:Key="TrackBrush" Color="{ThemeResource SystemColorGrayTextColor}"/>
@@ -45,6 +51,23 @@
         <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+      </Style>
+      <Style x:Key="HistoryAheadBar" TargetType="Border"><Setter Property="Background" Value="{ThemeResource AheadBudget}"/></Style>
+      <Style x:Key="HistoryAheadText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource AheadBudget}"/></Style>
+      <Style x:Key="HistoryBehindBar" TargetType="Border"><Setter Property="Background" Value="{ThemeResource BehindBudget}"/></Style>
+      <Style x:Key="HistoryBehindText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource BehindBudget}"/></Style>
+      <Style x:Key="HistoryEvenBar" TargetType="Border"><Setter Property="Background" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
+      <Style x:Key="HistoryEvenText" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
+      <Style x:Key="HistoryTrackBar" TargetType="Border"><Setter Property="Background" Value="{ThemeResource TrackBrush}"/></Style>
+      <Style x:Key="HistoryMarkerBar" TargetType="Border"><Setter Property="Background" Value="{ThemeResource TextFillColorPrimaryBrush}"/></Style>
+      <Style x:Key="HistoryRow" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Padding" Value="9,6"/>
+        <Setter Property="CornerRadius" Value="7"/>
+      </Style>
+      <Style x:Key="SelectedHistoryRow" TargetType="Button" BasedOn="{StaticResource HistoryRow}">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
       </Style>
       <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
         <Setter Property="Width" Value="30"/><Setter Property="Height" Value="30"/>

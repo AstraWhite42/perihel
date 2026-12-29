@@ -133,7 +133,7 @@ public sealed partial class QuotaCard : UserControl
             Model.Countdown(now).Replace(" ", "") + (Model.End > now ? "后重置" : "");
         Budget.Text = Model.Budget(now);
         theory = Model.Theory(now);
-        bool expandable = Model.WindowDurationMins > 1440 && Model.UsedPercent.HasValue && theory.HasValue;
+        bool expandable = Model.WindowDurationMins != 300 && Model.UsedPercent.HasValue && theory.HasValue;
         Budget.Visibility = Visible(!expandable && theory.HasValue && Model.UsedPercent.HasValue); BudgetToggle.Visibility = Visible(expandable);
         BudgetLabel.Text = Budget.Text;
         BudgetChevron.Glyph = Expanded ? "\uE70E" : "\uE70D";

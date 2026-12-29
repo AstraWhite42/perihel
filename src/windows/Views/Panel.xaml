@@ -25,7 +25,7 @@
           <TextBlock Text="额度说明" Style="{ThemeResource SubtitleTextBlockStyle}"/>
           <TextBlock Text="理论用量" FontWeight="SemiBold"/><TextBlock Text="按当前时间在额度窗口中的进度，计算匀速消耗时的理论已用和剩余百分比。" TextWrapping="Wrap"/>
           <TextBlock Text="窗口时间" FontWeight="SemiBold"/><TextBlock Text="开始时间由重置时刻减去窗口长度推算。所有日期使用系统时区。" TextWrapping="Wrap"/>
-          <TextBlock Text="重置机会" FontWeight="SemiBold"/><TextBlock Text="可用次数以服务端返回值为准。到期明细可能不完整。" TextWrapping="Wrap"/>
+          <TextBlock x:Name="ServiceInfoTitle" FontWeight="SemiBold"/><TextBlock x:Name="ServiceInfo" TextWrapping="Wrap"/>
           <TextBlock x:Name="InfoVersion" Style="{ThemeResource CaptionTextBlockStyle}"/>
         </StackPanel></Flyout></Button.Flyout>
       </Button>
@@ -85,23 +85,23 @@
           <Border x:Name="HistoryEmpty" Style="{StaticResource GuideCard}">
             <StackPanel Spacing="10" Padding="0,14">
               <FontIcon Glyph="&#xE81C;" FontSize="26" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-              <TextBlock x:Name="HistoryMessage" TextAlignment="Center" TextWrapping="Wrap"/>
+              <TextBlock x:Name="EmptyTitle" Text="暂无已结束的窗口" FontSize="15" FontWeight="SemiBold" TextAlignment="Center"/>
+              <TextBlock x:Name="HistoryMessage" Style="{StaticResource Meta}" TextAlignment="Center" TextWrapping="Wrap"/>
             </StackPanel>
           </Border>
-          <ComboBox x:Name="HistoryPicker" HorizontalAlignment="Stretch" SelectionChanged="SelectHistory" AutomationProperties.Name="选择历史窗口"/>
           <Border x:Name="HistoryDetail" Style="{StaticResource GuideCard}">
             <StackPanel Spacing="9">
               <Grid>
-                <TextBlock Text="实际已用" Style="{StaticResource Meta}"/>
+                <TextBlock x:Name="HistoryLabel" Text="实际已用" Style="{StaticResource Meta}" MaxWidth="225" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
                 <TextBlock x:Name="HistoryStatus" HorizontalAlignment="Right" Style="{StaticResource Meta}"/>
               </Grid>
               <Grid>
                 <TextBlock x:Name="HistoryUsed" FontSize="32" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
-                <TextBlock x:Name="HistoryDelta" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold"/>
+                <TextBlock x:Name="HistoryDelta" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold"/>
               </Grid>
               <Grid x:Name="HistoryTrack" Height="16" SizeChanged="ResizeHistory">
                 <Border Background="{ThemeResource TrackBrush}" CornerRadius="4" Height="8"/>
-                <Border x:Name="HistoryFill" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Height="8" HorizontalAlignment="Left"/>
+                <Border x:Name="HistoryFill" CornerRadius="4" Height="8" HorizontalAlignment="Left"/>
                 <Border Width="2" Background="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Left"><Border.RenderTransform><TranslateTransform x:Name="HistoryMarker"/></Border.RenderTransform></Border>
               </Grid>
               <Grid>
@@ -120,7 +120,21 @@
               </Grid>
             </StackPanel>
           </Border>
-          <TextBlock x:Name="HistoryHint" Text="竖线表示理论已用。实际用量取最后一次采样，可能未包含离线消耗。" TextWrapping="Wrap" Style="{StaticResource Meta}"/>
+          <StackPanel x:Name="HistoryList" Spacing="4">
+            <Grid>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="全部记录" FontWeight="SemiBold"/>
+                <TextBlock x:Name="HistoryCount" Style="{StaticResource Meta}"/>
+              </StackPanel>
+              <StackPanel x:Name="HistoryPager" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                <Button x:Name="NewerPage" Click="ChangeHistoryPage" Style="{StaticResource ToolButton}" AutomationProperties.Name="较新一页" ToolTipService.ToolTip="较新一页"><FontIcon Glyph="&#xE76B;" FontSize="12"/></Button>
+                <TextBlock x:Name="HistoryPage" Style="{StaticResource Meta}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                <Button x:Name="OlderPage" Click="ChangeHistoryPage" Style="{StaticResource ToolButton}" AutomationProperties.Name="较早一页" ToolTipService.ToolTip="较早一页"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button>
+              </StackPanel>
+            </Grid>
+            <StackPanel x:Name="HistoryRows" Spacing="2"/>
+          </StackPanel>
+          <TextBlock x:Name="HistoryHint" Text="竖线为理论已用。最后采样可能未包含离线消耗。" TextWrapping="Wrap" Style="{StaticResource Meta}"/>
         </StackPanel>
         <StackPanel x:Name="Cards" Spacing="10"/>
       </StackPanel>

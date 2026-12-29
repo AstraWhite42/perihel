@@ -39,7 +39,7 @@ public sealed partial class Panel
             manualSetup = showingHistory = false;
             actionError = null;
             Cards.Children.Clear();
-            HistoryPicker.Items.Clear();
+            ClearHistory();
             Scroller.ChangeView(null, 0, null, true);
         }
         UpdateCards();
@@ -140,7 +140,7 @@ public sealed partial class Panel
         states[service] = new(service, version, Changed);
         if (selected != service) return;
         showingHistory = false;
-        HistoryPicker.Items.Clear();
+        ClearHistory();
         Cards.Children.Clear();
         RenderState();
     }
