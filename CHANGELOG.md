@@ -1,5 +1,25 @@
 # 更新日志
 
+## v1.7-build35
+
+### Windows 支持 Antigravity 和双服务切换
+
+安装 Antigravity CLI（`agy` 1.5.22 或更高版本）并登录 Google 账户后，打开近星点，点击齿轮，选择「启用服务 → Antigravity」。首次使用也可以直接选择 Antigravity。
+
+- **切换服务，保留托盘来源**。点击面板顶部的 Codex 或 Antigravity 查看额度。两项服务独立刷新，切换面板不会改变托盘显示的额度。
+- **固定常用模型组**。每张卡片显示同一组模型共享的周额度、5 小时额度等窗口。点击图钉即可固定到托盘。模型组改名后，只要稳定标识不变，仍会显示原来的组。
+- **分页比较 Codex 周用量**。点击时钟图标，每页可查看 4 期记录。选择任意一期，查看实际用量、理论预算和差值。
+- **区分网络故障和登录失效**。临时故障时保留上次成功读取的额度和时间，可在原处重试。登录失效时隐藏旧账户数据，提示重新登录。
+
+### Windows 命令行诊断
+
+运行 `Perihel.exe --probe` 查询 Codex，添加 `--antigravity` 查询 Antigravity。运行 `Perihel.exe --news-probe` 检查公开重置消息。诊断不会写入设置或周历史。
+
+### 下载
+
+- Windows x64 预览版请下载 `perihel-1.7-build35-Windows-x64.zip`，完整解压后运行 `Perihel.exe`。
+- macOS 通用包为 `perihel-1.7-build35-macOS-Universal.zip`。Mac 端功能与 1.6 Build 34 相同，已安装该版本的用户可以跳过此次更新。
+
 ## v1.6-build34
 
 ### 回看每一期 Codex 周额度
