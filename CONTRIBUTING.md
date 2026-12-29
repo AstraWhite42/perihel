@@ -30,7 +30,7 @@
 python3 tests/ci/test_release_notes.py
 ```
 
-Windows 构建需要 .NET 10 SDK。在 PowerShell 7.3 或更高版本中运行 `./scripts/package-windows.ps1`，检查自包含 ZIP 及其校验文件。构建和预览命令见 [README](README.md)。
+Windows 构建需要 .NET 10 SDK。运行 `dotnet run --project tests/windows -c Release` 可离线检查额度模型、CLI 交互和数据刷新，无需登录真实账户。在 PowerShell 7.3 或更高版本中运行 `./scripts/package-windows.ps1`，检查自包含 ZIP 及其校验文件。构建和预览命令见 [README](README.md)。
 
 修改额度解析时，请用合成数据覆盖边界情况，例如满额且缺少重置时间、多个额度池、服务暂时不可用。macOS 用例位于 [QuotaTests.swift](tests/macos/QuotaTests.swift)。修改界面时，请在浅色和深色外观下检查受影响的状态。
 

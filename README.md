@@ -4,7 +4,7 @@
 
 # 近星点（perihel）
 
-近星点在 Mac 菜单栏显示 Codex 和 Antigravity 的剩余额度，在 Windows 托盘显示 Codex 额度。点击图标，可以查看距离下次重置还有多久，以及当前用量比匀速预算快了还是慢了。
+近星点在 Mac 菜单栏或 Windows 托盘显示 Codex 和 Antigravity 的剩余额度。点击图标，可以查看距离下次重置还有多久，以及当前用量比匀速预算快了还是慢了。
 
 **[下载最新版](https://github.com/AstraWhite42/perihel/releases/latest)** · [更新日志](CHANGELOG.md) · [macOS 使用说明](docs/使用说明.md) · [反馈问题](CONTRIBUTING.md#反馈问题)
 
@@ -13,7 +13,7 @@
 | 系统 | 下载文件名后缀 | 支持的服务 |
 | --- | --- | --- |
 | macOS 13 及以上，Apple 芯片或 Intel | `macOS-Universal.zip` | Codex、Antigravity |
-| Windows 10 2004 及以上，x64（预览版） | `Windows-x64.zip` | Codex |
+| Windows 10 2004 及以上，x64（预览版） | `Windows-x64.zip` | Codex、Antigravity |
 
 从[发布页](https://github.com/AstraWhite42/perihel/releases)下载 ZIP。每个安装包都有同名的 `.sha256` 校验文件，校验方法见[安全说明](SECURITY.md#校验安装包)。
 
@@ -26,7 +26,7 @@
 
 1. 将压缩包完整解压到准备长期使用的位置。
 2. 双击文件夹里的 `Perihel.exe`。请保留同目录下的文件，程序运行时会用到它们。
-3. 首次打开会显示连接引导。以后点击任务栏通知区域里的百分比或能量环即可打开面板；找不到时，展开「显示隐藏的图标」。
+3. 首次打开时选择 Codex 或 Antigravity，按引导连接账户。以后点击任务栏通知区域里的百分比或能量环即可打开面板；找不到时，展开「显示隐藏的图标」。
 
 ### 连接自己的 Codex 账户
 
@@ -34,11 +34,11 @@
 2. 如果 CLI 已经登录自己的 ChatGPT 订阅账户，直接点击「重新检测」。需要登录时，点击「打开终端登录」，按提示完成授权，再返回近星点重新检测。订阅额度需要使用 ChatGPT 账户登录。
 3. 检测成功后，点击「开始使用」。卡片上最大的一项数字是剩余额度，右侧是重置倒计时。
 
-### 连接 Antigravity（macOS）
+### 连接 Antigravity
 
-1. 按[官方说明](https://antigravity.google/docs/getting-started/?tab=cli)安装 Antigravity CLI（`agy` 1.5.22 或更高版本）。使用 Google 账户登录，Gemini API 密钥不支持此项查询。
-2. 在首次连接时选择 Antigravity。已经使用 Codex 的用户可点击齿轮，选择「启用 Antigravity」。如果已有可用的本机登录，近星点会直接读取额度。需要授权时，点击「打开终端登录」，授权完成后重新检测。
-3. 两项服务同时启用时，点击面板顶部的服务名称切换卡片。图钉标识菜单栏来源，可右键点击服务名称设置，也可在齿轮菜单中更改。停用其中一项后，菜单栏自动显示保留的服务。
+1. 按[官方说明](https://antigravity.google/docs/getting-started/?tab=cli)安装 Antigravity CLI（`agy` 1.5.22 或更高版本）。Windows 可自动检测 `PATH` 和 `%LOCALAPPDATA%\agy\bin\agy.exe`，也可手动选择 `agy.exe`。请使用 Google 账户登录，Gemini API 密钥不支持此项查询。
+2. 在首次连接时选择 Antigravity。已经使用 Codex 时，点击齿轮，在 Mac 上选择「启用 Antigravity」，在 Windows 上选择「启用服务 → Antigravity」。如果已有可用的本机登录，近星点会直接读取额度。需要授权时，点击「打开终端登录」，授权完成后重新检测。
+3. 两项服务同时启用时，点击面板顶部的服务名称切换卡片。切换卡片不影响图钉标识的显示来源。可在齿轮菜单中更改「菜单栏来源」或「托盘来源」。停用其中一项后，图标自动显示保留的服务。
 
 ### Mac 提示无法验证应用时
 
@@ -46,12 +46,12 @@
 
 ## 查看额度
 
-- **剩余与预算**：Mac 将同一额度池的各个窗口放在一张卡片中，Windows 按窗口分别显示。两端均优先显示 7 天窗口。进度条的填充是实际已用，竖线是按时间推算的理论已用。「领先预算 3.2%」表示实际用量比匀速预算多了 3.2 个百分点。点击预算文字可展开当前和今晚 24 时的理论用量。5 小时窗口只显示预算差值。
-- **Antigravity 模型组**（macOS）同组模型共享额度。多个模型组按卡片上下排列，每张卡片同时显示该组的各个窗口。点击卡片右上角的图钉可将该组固定到菜单栏，默认优先使用 Gemini。标题中可选的额度等级来自 [CLI 状态行](https://antigravity.google/docs/cli/statusline/)的 `plan_tier`，后台独立读取。窗口以 CLI 返回为准。满额且重置时间尚未确定时，暂不显示倒计时和预算。
+- **剩余与预算**：同一额度池的各个窗口显示在一张卡片中，优先显示 7 天窗口。进度条的填充是实际已用，竖线是按时间推算的理论已用。「领先预算 3.2%」表示实际用量比匀速预算多了 3.2 个百分点。点击预算文字可展开当前和今晚 24 时的理论用量。5 小时窗口只显示预算差值。
+- **Antigravity 模型组**：同组模型共享额度。多个模型组按卡片上下排列，每张卡片同时显示该组的各个窗口。点击卡片右上角的图钉可将该组固定到菜单栏或托盘，默认优先使用 Gemini。标题中可选的额度等级来自 [CLI 状态行](https://antigravity.google/docs/cli/statusline/)的 `plan_tier`，后台独立读取。窗口以 CLI 返回为准。满额且重置时间尚未确定时，暂不显示倒计时和预算。
 - **Codex 周额度历史**：点击刷新旁的时钟图标，按重置时间倒序查看各期的原定起止时间、实际与理论用量、剩余及预算差值。按原定截止时间和新窗口起点中较早的时刻结算，空档不计入上一期。[查看记录规则](docs/使用说明.md#codex-周额度历史)
 - **Codex 重置机会**：面板底部显示账户可用的重置次数和最近到期时间，点击可展开逐次明细。进度条上的橙色菱形表示机会到期，悬停可看具体时间。
 - **公开重置预告**：Codex 周窗口会显示来自 [Codex Resets](https://codex-resets.com) 的公开消息。有效预告会在进度条上显示紫旗，并在明细中增加预告时点的理论用量。个人额度是否已经重置，以 CLI 读取的账户数据为准。
-- **刷新**：打开面板或点击刷新按钮即可更新。近星点平时每两分钟查询一次，窗口到期后每 30 秒重试。Mac 上各服务独立刷新，手动刷新只查询当前服务。临时故障时，额度页保留上次成功的数据和时间。登录失效时，额度页隐藏旧账户数据，提供「重新登录」和「重试」按钮。
+- **刷新**：打开面板或点击刷新按钮即可更新。近星点平时每两分钟查询一次，窗口到期后每 30 秒重试。各服务独立刷新，手动刷新只查询当前服务。临时故障时，额度页保留上次成功的数据和时间。登录失效时，额度页隐藏旧账户数据，提供「重新登录」和「重试」按钮。
 
 ## 调整显示
 
@@ -106,11 +106,12 @@ open "dist/近星点.app"
 在 Windows x64 开发机上安装 .NET 10 SDK，从仓库根目录运行：
 
 ```powershell
+dotnet run --project tests/windows -c Release
 dotnet publish src/windows -c Release -o dist/Windows-x64
 .\dist\Windows-x64\Perihel.exe
 ```
 
-`dist/Windows-x64` 包含程序和运行时。分发时请打包整个目录。调试时可用 `--cli-path "完整路径"` 临时指定 CLI，或用 `--news-fixture "完整路径"` 载入公开消息样例。
+`dist/Windows-x64` 包含程序和运行时。分发时请打包整个目录。调试时可用 `--cli-path "完整路径"` 和 `--agy-path "完整路径"` 分别临时指定 Codex CLI 和 Antigravity CLI，或用 `--news-fixture "完整路径"` 载入公开消息样例。
 
 ### 自动检查与测试包
 
@@ -118,7 +119,7 @@ dotnet publish src/windows -c Release -o dist/Windows-x64
 
 macOS 默认使用 Intel 运行器 `macos-26-intel`。手动运行 CI 时，勾选「在 Apple Silicon 运行器上原生测试 macOS 通用包」可改用 `macos-26`。两种运行器都生成通用包，解压后检查双架构、签名、版本、应用标识、许可证和使用说明。离线测试和图标渲染使用运行器的原生架构。
 
-Windows 检查 x64 可执行文件、运行时、应用资源、许可证和版本文件。在 Windows 上可使用 PowerShell 7.3 或更高版本运行 `./scripts/package-windows.ps1` 生成自包含 ZIP 和 SHA-256 校验文件。
+Windows 先离线测试两项服务的额度解析、套餐读取和刷新状态，再检查 x64 可执行文件、运行时、应用资源、许可证和版本文件。在 Windows 上可使用 PowerShell 7.3 或更高版本运行 `./scripts/package-windows.ps1` 生成自包含 ZIP 和 SHA-256 校验文件。
 
 ### 发布两个平台的安装包
 
