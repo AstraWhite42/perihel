@@ -43,6 +43,7 @@ internal sealed class ResetFeed : IDisposable
     private string? etag;
     private DateTimeOffset checkedAt, nextAttempt;
     private bool failed, busy;
+    internal bool HasFreshResponse => data != null && !failed;
     private static DateTimeOffset? Date(string? value) =>
         value != null && DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal, out var date) ? date : null;

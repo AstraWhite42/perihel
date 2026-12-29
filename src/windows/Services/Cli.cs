@@ -13,6 +13,11 @@ internal class SetupIssue(string message) : Exception(message);
 internal record Inspection(Snapshot Snapshot, string? Plan, string? HistoryKey);
 internal static class Cli
 {
+    internal static bool RequiresLogin(string message) =>
+        System.Text.RegularExpressions.Regex.IsMatch(message,
+            @"\b(401|unauthorized|not authenticated|not logged in|not signed in|login required|please (login|log in|sign in)|(log|sign) in again|token (has )?expired|requires chatgpt)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     public static string? Locate(string? selected)
     {
         if (!string.IsNullOrWhiteSpace(selected)) return File.Exists(selected) ? selected : null;
@@ -108,8 +113,7 @@ internal static class Cli
                         var message = error.TryGetProperty("message", out var m) ? m.GetString() ?? "查询失败" : "查询失败";
                         if (error.TryGetProperty("code", out var code) && code.TryGetInt32(out int c) && c == -32601)
                             throw new SetupIssue("此版本缺少额度接口，请更新 CLI。");
-                        if (new[] {"401","unauthorized","not authenticated","not logged","login","sign in","token expired","requires chatgpt"}
-                            .Any(s => message.Contains(s, StringComparison.OrdinalIgnoreCase))) throw new LoginRequired("登录已失效，请重新登录 ChatGPT 账户。");
+                        if (RequiresLogin(message)) throw new LoginRequired("登录已失效，请重新登录 ChatGPT 账户。");
                         throw new IOException("读取 Codex 额度失败，请检查网络后重试。");
                     }
                     var result = msg.GetProperty("result");

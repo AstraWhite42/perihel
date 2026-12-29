@@ -243,8 +243,8 @@ public sealed partial class Panel : Window
     private void Changed(ServiceState state)
     {
         if (closing || !states.TryGetValue(state.Service, out var current) || current != state) return;
-        if (state.Service == Service.Antigravity && settings.AntigravityGroup is { } key &&
-            state.Groups.FirstOrDefault(g => g.Key == key).Value?.GroupId is { } id && id != key)
+        if (!state.Loading && state.Error == null && state.StablePin(settings.AntigravityGroup) is { } id &&
+            id != settings.AntigravityGroup)
             Save(settings with { AntigravityGroup = id });
         if (state == ActiveState)
         {

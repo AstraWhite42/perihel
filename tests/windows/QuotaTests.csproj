@@ -9,6 +9,9 @@
     <Compile Include="../../src/windows/Models/*.cs" />
     <Compile Include="../../src/windows/Services/Antigravity*.cs" />
     <Compile Include="../../src/windows/Services/Cli.cs" />
+    <Compile Include="../../src/windows/Services/Diagnostics.cs" />
+    <Compile Include="../../src/windows/Services/ResetFeed.cs" />
+    <Content Include="../../version.json" Link="version.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/windows/Services/ServiceState.cs" />
   </ItemGroup>
 </Project>

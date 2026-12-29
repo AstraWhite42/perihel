@@ -26,9 +26,12 @@ internal sealed class ServiceState(Service service, string appVersion, Action<Se
     public WeeklyHistory? History { get; private set; }
     public string? HistoryWarning { get; private set; }
     public IEnumerable<KeyValuePair<string, Bucket>> Groups => Data?.Snapshot.Groups(Agy) ?? [];
+    private KeyValuePair<string, Bucket> PinnedGroup(string pin) =>
+        Groups.FirstOrDefault(g => g.Value.GroupId == pin) is { Value: not null } byId
+            ? byId : Groups.FirstOrDefault(g => g.Key == pin);
     public string? ActiveKey(string? pin) => Agy && pin != null
-        ? Groups.FirstOrDefault(g => g.Value.GroupId == pin || g.Key == pin).Key ?? Groups.FirstOrDefault().Key
-        : Groups.FirstOrDefault().Key;
+        ? PinnedGroup(pin).Key ?? Groups.FirstOrDefault().Key : Groups.FirstOrDefault().Key;
+    public string? StablePin(string? pin) => Agy && pin != null ? PinnedGroup(pin).Value?.GroupId ?? pin : pin;
     public bool Expired(DateTimeOffset now, string? key = null) =>
         Groups.Any(g => (key == null || key == g.Key) && g.Value.Windows.Any(w => w.Window.End <= now));
 

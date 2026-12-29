@@ -113,6 +113,20 @@ dotnet publish src/windows -c Release -o dist/Windows-x64
 
 `dist/Windows-x64` 包含程序和运行时。分发时请打包整个目录。调试时可用 `--cli-path "完整路径"` 和 `--agy-path "完整路径"` 分别临时指定 Codex CLI 和 Antigravity CLI，或用 `--news-fixture "完整路径"` 载入公开消息样例。
 
+在 PowerShell 中运行以下命令可单独诊断额度或公开消息。请在 Perihel.exe 所在目录执行。诊断输出使用 UTF-8，管道让 PowerShell 等待图形程序退出。诊断可与托盘实例同时运行，不写入设置或周历史。成功时输出摘要并返回 0，失败时写入标准错误并返回 1。
+
+```powershell
+$previousEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    .\Perihel.exe --probe | Out-Host
+    .\Perihel.exe --probe --antigravity | Out-Host
+    .\Perihel.exe --news-probe | Out-Host
+} finally {
+    [Console]::OutputEncoding = $previousEncoding
+}
+```
+
 ### 自动检查与测试包
 
 推送到 `main`、提交 PR 或在 [CI](https://github.com/AstraWhite42/perihel/actions/workflows/ci.yml) 中手动运行工作流，都会并行构建 macOS 和 Windows。主分支推送和手动运行可在任务页的 Artifacts 下载测试包，保留 7 天。文件名使用提交哈希的前 8 位，例如 `perihel-1234abcd-macOS-Universal.zip` 和 `perihel-1234abcd-Windows-x64.zip`。包内版本取自 `version.json`。PR 只做检查。

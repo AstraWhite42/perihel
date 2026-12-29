@@ -35,7 +35,7 @@ if (args.Length != 0)
         case ["usage", "--json"]:
             if (mode == "slow") await Task.Delay(TimeSpan.FromSeconds(45));
             if (mode is "offline" or "logout") return 1;
-            Console.WriteLine(mode == "free" ? Free : Pro);
+            Console.WriteLine(mode switch { "free" => Free, "renamed" => Pro.Replace("Claude and GPT models", "Other models").Replace("Gemini Models", "3p"), _ => Pro });
             return 0;
         case ["login", "--status"]: return mode == "logout" ? 1 : 0;
         case ["app-server"]:
@@ -48,8 +48,8 @@ if (args.Length != 0)
                     case "account/read": Console.WriteLine("""{"id":2,"result":{"account":{"type":"chatgpt","planType":"plus"}}}"""); break;
                     case "account/rateLimits/read":
                         Console.WriteLine(mode switch {
-                            "codex-offline" => """{"id":3,"error":{"message":"service unavailable"}}""",
-                            "codex-logout" => """{"id":3,"error":{"message":"not authenticated"}}""",
+                            "codex-offline" => """{"id":3,"error":{"message":"Timeout contacting login server on port 4012"}}""",
+                            "codex-logout" => """{"id":3,"error":{"message":"token has expired"}}""",
                             _ => """{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":22,"windowDurationMins":300},"secondary":{"usedPercent":50,"windowDurationMins":10080}}}}"""
                         });
                         return 0;
@@ -102,6 +102,11 @@ Check(Antigravity.TierLabel("Antigravity Quota") == null && Antigravity.TierLabe
 Check(new Settings().Normalize() is { CodexEnabled: true, AgyEnabled: false, MenuSource: Service.Codex }, "legacy defaults");
 Check(new Settings(CodexEnabled: false, AgyEnabled: true).Normalize().MenuSource == Service.Antigravity, "source fallback");
 Check(new ResetCredits(0, [new(1000)]).SortedExpiries().Length == 0, "used last reset");
+foreach (var error in new[] { "HTTP 401", "Unauthorized", "not authenticated", "not signed in", "Please log in again", "token has expired", "LOGIN REQUIRED" })
+    Check(Cli.RequiresLogin(error), error);
+foreach (var error in new[] { "login server unavailable", "port 4012", "sign in service timeout", "not logged to disk" })
+    Check(!Cli.RequiresLogin(error), error);
+
 var history = new WeeklyHistory();
 Snapshot Week(int remainingDays) => new(null, new(null, "plus", new(8, 300, null),
     new(42, 10080, now.AddDays(remainingDays).ToUnixTimeSeconds())), null);
@@ -147,12 +152,17 @@ if (OperatingSystem.IsWindows())
     await Refresh("pro");
     var previous = state.Data;
     Check(previous != null && state.ActiveKey("3p") == "Claude and GPT models", "pin");
+    var pin = state.StablePin("Claude and GPT models");
+    Check(pin == "3p" && state.StablePin(null) == null && state.StablePin("unknown") == "unknown", "legacy pin migration");
+    await Refresh("renamed");
+    Check(state.StablePin(pin) == pin && state.ActiveKey(pin) == "Other models", "stable ID wins over renamed group");
+    previous = state.Data;
     await state.Refresh(path + ".missing", 0);
     Check(state.Data == previous && state.NeedsSetup && !state.SignedOut, "temporarily missing CLI");
     await Refresh("offline");
     Check(state.Data == previous && state.Error != null && !state.NeedsSetup, "keep snapshot on failure");
     await Refresh("free");
-    Check(state.Error == null && state.ActiveKey("3p") == "Gemini Models", "pin fallback");
+    Check(state.Error == null && state.ActiveKey("3p") == "Gemini Models" && state.StablePin(pin) == pin, "pin fallback");
     await Refresh("logout");
     Check(state.Data == null && state.Updated == null && state.Tier == null && state.SignedOut, "clear signed-out data");
     await Refresh("pro");
@@ -172,6 +182,28 @@ if (OperatingSystem.IsWindows())
     Check(state.Data == previous && state.Error != null && !state.NeedsSetup, "Codex refresh failure");
     await Refresh("codex-logout");
     Check(state.Data == null && state.Updated == null && state.SignedOut, "Codex logout");
+    async Task VerifyProbe(string scenario, int expected, string summary, params string[] options)
+    {
+        Environment.SetEnvironmentVariable(Scenario, scenario);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var code = await Diagnostics.Execute(options, output, error);
+        Check(code == expected && (code == 0 ? output : error).ToString().Contains(summary) &&
+            (code == 0 ? error : output).ToString().Length == 0, $"probe {scenario}");
+    }
+    await VerifyProbe("codex", 0, "Plus", "--probe", "--cli-path", path);
+    await VerifyProbe("codex-logout", 1, "重新登录", "--probe", "--cli-path", path);
+    await VerifyProbe("tier", 0, "Google AI Pro", "--probe", "--antigravity", "--agy-path", path);
+    await VerifyProbe("invalid", 1, "用法", "--probe", "--news-probe");
+    var fixture = Path.GetTempFileName();
+    try
+    {
+        await File.WriteAllTextAsync(fixture, """{"data":{},"meta":{"generated_at":"2026-12-18T03:00:00Z"}}""");
+        await VerifyProbe("news", 0, "无待执行预告", "--news-probe", "--news-fixture", fixture);
+        await File.WriteAllTextAsync(fixture, "invalid");
+        await VerifyProbe("bad-news", 1, "读取失败", "--news-probe", "--news-fixture", fixture);
+    }
+    finally { File.Delete(fixture); }
     Console.WriteLine("Windows process, tier lookup and refresh lifecycle checks passed.");
 }
 return 0;
