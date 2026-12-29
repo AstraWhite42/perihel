@@ -7,13 +7,13 @@
 **macOS**
 
 ```sh
-shasum -a 256 -c perihel-1.5.1-build31-macOS-Universal.zip.sha256
+shasum -a 256 -c perihel-1.6-build34-macOS-Universal.zip.sha256
 ```
 
 **Windows PowerShell**
 
 ```powershell
-$file = 'perihel-1.5.1-build31-Windows-x64.zip'
+$file = 'perihel-1.6-build34-Windows-x64.zip'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
