@@ -14,10 +14,10 @@ struct WeeklyHistory: Codable {
         var id: UUID { sample.id }
         let reset: Date
         let expected: Double
-        init(_ sample: Sample, nextStart: Date?) {
+        init(_ sample: Sample, nextStart: Date?, estimate: Date? = nil) {
             self.sample = sample
             self.nextStart = nextStart
-            reset = min(sample.end, nextStart ?? sample.end)
+            reset = min(sample.end, nextStart ?? estimate ?? sample.end)
             expected = reset.timeIntervalSince(sample.start) / sample.end.timeIntervalSince(sample.start) * 100
         }
         var delta: Double { sample.used - expected }
@@ -25,9 +25,15 @@ struct WeeklyHistory: Codable {
     private(set) var pending: [String: Sample] = [:]
     private(set) var entries: [Entry] = []
 
-    // An expired sample stays reconcilable if the next poll reveals an earlier reset.
+    // Keep the old reading until a nonzero observation confirms the new window.
+    private var estimatedStarts: [String: Date]?
+
     func visibleEntries(at now: Date) -> [Entry] {
-        let due = pending.values.filter { $0.end <= now }.map { Entry($0, nextStart: nil) }
+        let due = pending.compactMap { key, sample -> Entry? in
+            let estimate = estimatedStarts?[key]
+            guard sample.end <= now || estimate != nil else { return nil }
+            return Entry(sample, nextStart: nil, estimate: estimate)
+        }
         return due.isEmpty ? entries : (due + entries).sorted { $0.reset > $1.reset }
     }
 
@@ -35,9 +41,20 @@ struct WeeklyHistory: Codable {
         for (key, bucket) in snapshot.buckets {
             // A full allowance can carry a moving estimate until the first usage.
             guard let window = bucket.orderedWindows.first(where: { $0.1.isWeekly })?.1,
-                  let start = window.start, let end = window.end, start <= now, now < end,
-                  let used = window.usedPercent, used > 0, used <= 100 else { continue }
+                  let reportedStart = window.start, let reportedEnd = window.end, reportedStart <= now, now < reportedEnd,
+                  let used = window.usedPercent, (0...100).contains(used) else { continue }
             let old = pending[key]
+            // The same CLI deadline can differ by a second between polls.
+            let sameWindow = old.map { abs(reportedStart.timeIntervalSince($0.start)) <= 1 } ?? false
+            let start = sameWindow ? old?.start ?? reportedStart : reportedStart
+            let end = sameWindow ? old?.end ?? reportedEnd : reportedEnd
+            if used == 0 {
+                if let old, start > old.start, start >= old.sampledAt, start < old.end {
+                    if estimatedStarts == nil { estimatedStarts = [:] }
+                    estimatedStarts?[key] = start
+                }
+                continue
+            }
             if let old {
                 guard now >= old.sampledAt, start >= old.start else { continue }
                 if start > old.start {
@@ -47,6 +64,7 @@ struct WeeklyHistory: Codable {
                     continue
                 }
             }
+            estimatedStarts?.removeValue(forKey: key)
             let id = old.flatMap { $0.start == start ? $0.id : nil } ?? UUID()
             pending[key] = Sample(id: id, name: bucket.limitName ?? (key == "codex" ? "Codex" : key),
                                   start: start, end: end, sampledAt: now, used: used)

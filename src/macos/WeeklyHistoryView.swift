@@ -105,7 +105,7 @@ struct WeeklyHistoryView: View {
                 Text(sample.name == "Codex" ? "实际已用" : sample.name + " · 实际已用")
                     .lineLimit(1).foregroundStyle(ink)
                 Spacer()
-                Text(early ? "提前重置" : entry.nextStart == nil ? "到期 · 暂计" : "自然到期")
+                Text((early ? "提前重置" : "自然到期") + (entry.nextStart == nil ? " · 暂计" : ""))
                     .foregroundStyle(ink)
             }
             HStack(alignment: .firstTextBaseline, spacing: 2) {

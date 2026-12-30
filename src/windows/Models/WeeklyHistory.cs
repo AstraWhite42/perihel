@@ -11,13 +11,15 @@ namespace Perihel;
 internal sealed class WeeklyHistory
 {
     public record Sample(string Name, DateTimeOffset Start, DateTimeOffset End, DateTimeOffset SampledAt, double Used);
-    public record Entry(Sample Sample, DateTimeOffset? NextStart)
+    public record Entry(Sample Sample, DateTimeOffset? NextStart, DateTimeOffset? Estimate = null)
     {
-        public DateTimeOffset Reset => NextStart is { } start && start < Sample.End ? start : Sample.End;
+        public DateTimeOffset Reset => (NextStart ?? Estimate) is { } start && start < Sample.End ? start : Sample.End;
         public double Expected => (Reset - Sample.Start).TotalSeconds / (Sample.End - Sample.Start).TotalSeconds * 100;
     }
+    public Dictionary<string, DateTimeOffset> EstimatedStarts { get; init; } = new();
     public IEnumerable<Entry> VisibleEntries(DateTimeOffset now) => Entries
-        .Concat(Pending.Values.Where(s => s.End <= now).Select(s => new Entry(s, null)))
+        .Concat(Pending.Where(p => p.Value.End <= now || EstimatedStarts.ContainsKey(p.Key))
+            .Select(p => new Entry(p.Value, null, EstimatedStarts.TryGetValue(p.Key, out var start) ? start : null)))
         .OrderByDescending(e => e.Reset);
     public Dictionary<string, Sample> Pending { get; init; } = new();
     public List<Entry> Entries { get; init; } = new();
@@ -34,8 +36,18 @@ internal sealed class WeeklyHistory
             .Where(c => c.Window.WindowDurationMins == 10080).DistinctBy(c => c.Bucket))
         {
             if (window.Start is not { } start || window.End is not { } end || start > now || now >= end ||
-                window.UsedPercent is not double used || used <= 0 || used > 100) continue;
-            if (Pending.TryGetValue(key, out var old))
+                window.UsedPercent is not double used || used < 0 || used > 100) continue;
+            Pending.TryGetValue(key, out var old);
+            // The same CLI deadline can differ by a second between polls.
+            if (old != null && Math.Abs((start - old.Start).TotalSeconds) <= 1)
+                (start, end) = (old.Start, old.End);
+            if (used == 0)
+            {
+                if (old != null && start > old.Start && start >= old.SampledAt && start < old.End)
+                    EstimatedStarts[key] = start;
+                continue;
+            }
+            if (old != null)
             {
                 if (now < old.SampledAt || start < old.Start) continue;
                 if (start > old.Start)
@@ -45,6 +57,7 @@ internal sealed class WeeklyHistory
                 }
                 else if (used < old.Used) continue;
             }
+            EstimatedStarts.Remove(key);
             Pending[key] = new(name, start, end, now, used);
         }
         Entries.Sort((a, b) => b.Reset.CompareTo(a.Reset));

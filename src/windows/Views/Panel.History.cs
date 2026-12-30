@@ -151,7 +151,7 @@ public sealed partial class Panel
         var sample = entry.Sample;
         var delta = sample.Used - entry.Expected;
         var early = entry.Reset < sample.End;
-        HistoryStatus.Text = early ? "提前重置" : entry.NextStart == null ? "到期 · 暂计" : "自然到期";
+        HistoryStatus.Text = (early ? "提前重置" : "自然到期") + (entry.NextStart == null ? " · 暂计" : "");
         HistoryUsed.Text = $"{sample.Used:F1}%";
         HistoryDelta.Text = Math.Abs(delta) < 0.05 ? "与预算持平" : $"{(delta > 0 ? "领先" : "落后")}预算 {Math.Abs(delta):F1} 个百分点";
         HistoryTheory.Text = $"理论已用 {entry.Expected:F1}%";

@@ -120,6 +120,17 @@ var shortOnly = new Snapshot(null, new(null, "plus", new(5, 300, now.AddHours(1)
 resumed.Observe(shortOnly, now.AddDays(2));
 resumed.Observe(new(null, new(null, "plus", new(0, 10080, now.AddDays(10).ToUnixTimeSeconds()), null), new(0, [])), now.AddDays(3));
 Check(resumed.Entries.Count == 1 && resumed.Pending["codex"].Used == 42, "short reset, expired credit and full estimate ignored");
+var provisional = resumed.VisibleEntries(now.AddDays(3)).First();
+Check(provisional.NextStart == null && provisional.Reset == now.AddDays(3) && provisional.Sample.Used == 42,
+    "full allowance with a new weekly start shows a provisional reset");
+var reloaded = JsonSerializer.Deserialize<WeeklyHistory>(JsonSerializer.Serialize(resumed))!;
+Check(reloaded.VisibleEntries(now.AddDays(3)).Count() == 2, "provisional reset survives restart");
+reloaded.Observe(Week(11), now.AddDays(4));
+Check(reloaded.VisibleEntries(now.AddDays(4)).Count() == 2 && reloaded.Entries[0].Reset == now.AddDays(4) &&
+    reloaded.EstimatedStarts.Count == 0, "confirmation replaces the estimate");
+reloaded.Observe(new(null, new(null, "plus", new(48, 10080, now.AddDays(11).AddSeconds(-1).ToUnixTimeSeconds()), null), null), now.AddDays(5));
+Check(reloaded.Entries.Count == 2 && reloaded.Pending["codex"].Used == 48, "one-second deadline drift");
+resumed = JsonSerializer.Deserialize<WeeklyHistory>(saved)!;
 Check(resumed.VisibleEntries(deadline).First() is { NextStart: null, Expected: 100 }, "provisional expiry");
 var late = JsonSerializer.Deserialize<WeeklyHistory>(saved)!;
 late.Observe(Week(17), now.AddDays(11));
